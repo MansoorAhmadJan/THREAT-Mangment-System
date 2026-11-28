@@ -12,7 +12,7 @@ permissions:
 jobs:
   regression:
     name: Backend and frontend tests
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 10
 
     steps:
@@ -37,5 +37,8 @@ jobs:
         env:
           CTMS_TEST_BROWSER: '1'
         run: |
-          test -x /usr/bin/google-chrome || test -x /usr/bin/chromium
+          if (!(Test-Path -LiteralPath 'C:\Program Files\Google\Chrome\Application\chrome.exe') -and
+              !(Test-Path -LiteralPath 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')) {
+            throw 'Chrome or Edge is required for the browser regression tests.'
+          }
           node --test 'cybesec backen/test/*.test.js' 'frontend/test/*.test.js'
