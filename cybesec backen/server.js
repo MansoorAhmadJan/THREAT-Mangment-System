@@ -4,6 +4,8 @@ const express = require("express");
 const cors    = require("cors");
 const http    = require("http");
 const { configureIncidentNotifications } = require("./incidentNotifications");
+const { createSessionStore } = require("./sessionStore");
+const sessionStore = createSessionStore(require("./config/db").promise());
 const app     = express();
 const server  = http.createServer(app);
 const frontendOrigins = ['http://localhost:5500', 'http://127.0.0.1:5500'];
@@ -19,7 +21,7 @@ app.use(express.json());
 try {
   const { Server } = require("socket.io");
   const io = new Server(server, { cors: { origin: frontendOrigins } });
-  configureIncidentNotifications(io, process.env.JWT_SECRET);
+  configureIncidentNotifications(io, process.env.JWT_SECRET, sessionStore);
   io.on("connection", socket => {
     console.log("Client connected:", socket.id);
     socket.on("disconnect", () => console.log("Client disconnected:", socket.id));
@@ -65,7 +67,7 @@ try {
 }
 
 /* ── AUTH MIDDLEWARE ── */
-const authMiddleware = require("./middleware/auth");
+const authMiddleware = require("./middleware/auth")(sessionStore, process.env.JWT_SECRET);
 
 /* ── ROUTES ── */
 app.use("/api/auth",            require("./routes/auth")); // NOT protected — login must stay public

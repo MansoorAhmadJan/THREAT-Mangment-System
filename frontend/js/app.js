@@ -45,7 +45,20 @@ function showToast(msg, type = "success") {
 }
 
 /* ── LOGOUT ──────────────────────────────────── */
-function logout() {
+async function logout() {
+  const { token } = JSON.parse(localStorage.getItem("cy_user") || "{}");
+  if (token) {
+    try {
+      const response = await fetch(API + "auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) throw new Error("Logout failed");
+    } catch {
+      showToast("Unable to sign out. Please try again.", "error");
+      return;
+    }
+  }
   localStorage.removeItem("cy_user");
   window.location.href = "index.html";
 }

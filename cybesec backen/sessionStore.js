@@ -103,4 +103,4 @@ function createSessionStore(executor) {
   };
 }
 
-module.exports = { createSessionStore };
+module.exports = { createSessionStore, sessionIdPattern };

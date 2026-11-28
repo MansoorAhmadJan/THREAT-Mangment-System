@@ -1,28 +1,30 @@
-const jwt = require("jsonwebtoken");
+const { sessionDeadline, verifySessionToken } = require("./sessionAuth");
 
 const incidentReaders = "incident-readers";
+const sessionStores = new WeakMap();
+const pendingNotifications = new WeakMap();
 // The incident list is readable by all three CTMS roles. Write permissions are separate.
 const incidentReaderRoles = new Set(["Admin", "Analyst", "Viewer"]);
 
-function configureIncidentNotifications(io, jwtSecret) {
-  io.use((socket, next) => {
-    const token = socket.handshake.auth?.token;
-    if (typeof token !== "string" || !token || !jwtSecret) {
-      return next(new Error("Unauthorized"));
-    }
+function configureIncidentNotifications(io, jwtSecret, sessionStore) {
+  sessionStores.set(io, sessionStore);
+  io.use(async (socket, next) => {
+    const identity = verifySessionToken(socket.handshake.auth?.token, jwtSecret);
+    if (!identity) return next(new Error("Unauthorized"));
 
-    let user;
+    let session;
     try {
-      user = jwt.verify(token, jwtSecret, { algorithms: ["HS256"] });
+      session = await sessionStore.findActiveSession(identity);
     } catch {
       return next(new Error("Unauthorized"));
     }
-    if (!Number.isSafeInteger(user?.user_id) || user.user_id <= 0 || !Number.isSafeInteger(user.exp)) {
+    if (!session || !(sessionDeadline(identity, session) > Date.now())) {
       return next(new Error("Unauthorized"));
     }
-    if (!incidentReaderRoles.has(user.role)) return next(new Error("Forbidden"));
+    if (!incidentReaderRoles.has(session.role)) return next(new Error("Forbidden"));
 
-    socket.data.expiresAt = user.exp * 1000;
+    socket.data.identity = identity;
+    socket.data.expiresAt = sessionDeadline(identity, session);
     next();
   });
 
@@ -37,19 +39,47 @@ function configureIncidentNotifications(io, jwtSecret) {
   });
 }
 
-function notifyIncidentReaders(io, event, payload) {
-  if (!io) return;
+async function notifyIncidentReaders(io, event, payload) {
+  const sessionStore = sessionStores.get(io);
+  if (!sessionStore) return;
   const namespace = io.of("/");
   const members = namespace.adapter.rooms.get(incidentReaders);
   if (!members) return;
 
   // Check the deadline at dispatch because the disconnect timer can run late.
-  for (const id of members) {
+  await Promise.all([...members].map(async id => {
     const socket = namespace.sockets.get(id);
-    if (socket?.connected && socket.data.expiresAt > Date.now()) {
+    if (!socket?.connected || socket.data.expiresAt <= Date.now()) return;
+
+    // Database checks can finish out of order. Queue delivery for each socket.
+    const previous = pendingNotifications.get(socket) ?? Promise.resolve();
+    const delivery = previous.then(async () => {
+      if (!socket.connected || !socket.rooms.has(incidentReaders) ||
+          socket.data.expiresAt <= Date.now()) return;
+
+      const { identity } = socket.data;
+      let session;
+      try {
+        session = await sessionStore.findActiveSession(identity);
+      } catch {
+        return;
+      }
+      if (!socket.connected || !socket.rooms.has(incidentReaders)) return;
+      if (socket.data.expiresAt <= Date.now()) return;
+      if (!session || !(sessionDeadline(identity, session) > Date.now()) ||
+          !incidentReaderRoles.has(session.role)) {
+        socket.disconnect(true);
+        return;
+      }
       socket.emit(event, payload);
+    });
+    pendingNotifications.set(socket, delivery);
+    try {
+      await delivery;
+    } finally {
+      if (pendingNotifications.get(socket) === delivery) pendingNotifications.delete(socket);
     }
-  }
+  }));
 }
 
 module.exports = { configureIncidentNotifications, notifyIncidentReaders };

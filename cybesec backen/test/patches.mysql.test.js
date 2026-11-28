@@ -155,7 +155,7 @@ function trackPatchRequest(database, fixtureName) {
   };
 }
 
-function patchServer(request) {
+function patchServer(request, fixture) {
   const configPath = require.resolve("../config/db");
   const routerPath = require.resolve("../routes/patches");
   assert.ok(!require.cache[configPath] && !require.cache[routerPath],
@@ -167,7 +167,13 @@ function patchServer(request) {
     const app = express();
     app.use(request.admit);
     app.use(express.json());
-    app.use("/api/patches", require("../middleware/auth"), require(routerPath));
+    const auth = require("../middleware/auth")({
+      async findActiveSession({ userId, sessionId, expiresAt }) {
+        if (userId !== fixture.actorId || sessionId !== fixture.sessionId) return null;
+        return { role: "Admin", expiresAt };
+      },
+    }, process.env.JWT_SECRET);
+    app.use("/api/patches", auth, require(routerPath));
     return createServer(app);
   } finally {
     delete require.cache[configPath];
@@ -176,7 +182,9 @@ function patchServer(request) {
 }
 
 async function postPatch(server, secret, fixture) {
-  const token = jwt.sign({ user_id: fixture.actorId, role: "Admin" }, secret, { expiresIn: "2m" });
+  const token = jwt.sign({ user_id: fixture.actorId, role: "Admin" }, secret, {
+    expiresIn: "2m", jwtid: fixture.sessionId,
+  });
   return fetch(`http://${mysqlHost}:${server.address().port}/api/patches`, {
     method: "POST",
     headers: {
@@ -271,7 +279,8 @@ async function withFixture(database, runState, exercise) {
   try {
     await requireTriggerAbsence(fixtureConnection);
     await seedFixture(fixtureConnection, fixture);
-    server = patchServer(request);
+    fixture.sessionId = randomUUID();
+    server = patchServer(request, fixture);
     server.listen(0, mysqlHost);
     await once(server, "listening");
     await exercise(server, fixture, fixtureConnection, request.trace);

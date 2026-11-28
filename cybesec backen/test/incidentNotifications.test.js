@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { randomBytes } = require("node:crypto");
+const { randomBytes, randomUUID } = require("node:crypto");
 const { once } = require("node:events");
 const { readFileSync } = require("node:fs");
 const http = require("node:http");
@@ -13,16 +13,25 @@ const { configureIncidentNotifications, notifyIncidentReaders } = require("../in
 // Use the same client bundle served to the browser, with Node's WebSocket.
 const connect = require(join(dirname(require.resolve("socket.io")), "../client-dist/socket.io.js"));
 const testSecret = randomBytes(32);
+const sessions = new Map();
 
 function tokenFor(role, options = { expiresIn: "5m" }, userId = 1) {
-  return jwt.sign({ user_id: userId, role }, testSecret, options);
+  const sessionId = randomUUID();
+  const token = jwt.sign({ user_id: userId, role }, testSecret, { jwtid: sessionId, ...options });
+  sessions.set(sessionId, { userId, role, expiresAt: jwt.decode(token).exp });
+  return token;
 }
 
 async function startFixture(t, secret = testSecret) {
   const server = http.createServer();
   const io = new Server(server);
   const clients = [];
-  configureIncidentNotifications(io, secret);
+  configureIncidentNotifications(io, secret, {
+    async findActiveSession({ sessionId, userId }) {
+      const session = sessions.get(sessionId);
+      return session?.userId === userId ? session : null;
+    },
+  });
   t.after(async () => {
     clients.forEach(socket => socket.disconnect());
     await io.close();
@@ -90,6 +99,11 @@ test("both synthetic notifications reach all CTMS reader roles and stay in the r
 
   const created = { id: 1, threat: "Fixture threat", system: "Fixture system", severity: "Low", status: "Open" };
   const updated = { id: 1, status: "Resolved" };
+  const readerEvents = readers.map(socket => {
+    const events = [];
+    socket.onAny(event => events.push(event));
+    return events;
+  });
   const received = readers.map(socket => Promise.all([
     new Promise(resolve => socket.once("new_incident", resolve)),
     new Promise(resolve => socket.once("incident_updated", resolve)),
@@ -97,12 +111,15 @@ test("both synthetic notifications reach all CTMS reader roles and stay in the r
   const otherEvents = [];
   nonMember.onAny(event => otherEvents.push(event));
   const flushed = new Promise(resolve => nonMember.once("fixture_barrier", resolve));
-  notifyIncidentReaders(io, "new_incident", created);
-  notifyIncidentReaders(io, "incident_updated", updated);
+  await Promise.all([
+    notifyIncidentReaders(io, "new_incident", created),
+    notifyIncidentReaders(io, "incident_updated", updated),
+  ]);
   serverSocket.emit("fixture_barrier");
   await flushed;
   assert.deepEqual(otherEvents, ["fixture_barrier"]);
   assert.deepEqual(await Promise.all(received), readers.map(() => [created, updated]));
+  assert.deepEqual(readerEvents, readers.map(() => ["new_incident", "incident_updated"]));
 });
 
 test("dispatch skips an expired reader before its disconnect timer runs", { timeout: 5000 }, async t => {
@@ -126,7 +143,7 @@ test("dispatch skips an expired reader before its disconnect timer runs", { time
   try {
     assert.equal(expiredSocket.connected, true);
     assert.equal(expiredSocket.rooms.has("incident-readers"), true);
-    notifyIncidentReaders(io, "incident_updated", update);
+    await notifyIncidentReaders(io, "incident_updated", update);
   } finally {
     clock.mock.restore();
   }
@@ -145,6 +162,22 @@ test("an already-connected reader is disconnected when its JWT expires", { timeo
   assert.equal(await connectResult(socket), null);
   assert.equal(await disconnected, "io server disconnect");
   assert.equal(io.of("/").sockets.size, 0);
+});
+
+test("a revoked session cannot receive incident notifications or reconnect", { timeout: 5000 }, async t => {
+  const { io, client } = await startFixture(t);
+  const token = tokenFor("Viewer");
+  const socket = client({ token });
+  assert.equal(await connectResult(socket), null);
+  const received = [];
+  socket.onAny(event => received.push(event));
+  const disconnected = new Promise(resolve => socket.once("disconnect", resolve));
+
+  sessions.delete(jwt.decode(token).jti);
+  await notifyIncidentReaders(io, "incident_updated", { id: 1, status: "Resolved" });
+  assert.equal(await disconnected, "io server disconnect");
+  assert.deepEqual(received, []);
+  assert.equal(await connectResult(client({ token })), "Unauthorized");
 });
 
 test("frontend supplies the current JWT through Socket.IO auth and preserves incident refresh", () => {

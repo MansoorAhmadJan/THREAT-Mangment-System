@@ -4,6 +4,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const db = require("../config/db").promise();
 const { createSessionStore } = require("../sessionStore");
+const { bearerToken, verifySessionToken } = require("../sessionAuth");
 
 const sessionLifetimeSeconds = 8 * 60 * 60;
 
@@ -16,7 +17,7 @@ async function issueSession(user) {
     // Recheck the credential snapshot after bcrypt, without holding a lock during bcrypt.
     const [[account]] = await connection.execute(
       `SELECT user_id, username, password, role, disabled_at
-       FROM Users WHERE user_id = ? FOR UPDATE`,
+       FROM users WHERE user_id = ? FOR UPDATE`,
       [user.user_id]
     );
 
@@ -65,7 +66,7 @@ router.post("/login", async (req, res) => {
   let session;
   try {
     const [[user]] = await db.execute(
-      "SELECT user_id, username, password, role FROM Users WHERE username = ?",
+      "SELECT user_id, username, password, role FROM users WHERE username = ?",
       [username]
     );
 
@@ -78,6 +79,19 @@ router.post("/login", async (req, res) => {
 
   if (!session) return res.status(401).json({ error: "Wrong username or password" });
   return res.json({ success: true, ...session });
+});
+
+router.post("/logout", async (req, res) => {
+  const identity = verifySessionToken(bearerToken(req), process.env.JWT_SECRET);
+  if (!identity) return res.sendStatus(204);
+
+  try {
+    await createSessionStore(db).revokeSession(identity);
+  } catch {
+    return res.status(503).json({ error: "Unable to revoke session" });
+  }
+
+  return res.sendStatus(204);
 });
 
 module.exports = router;
