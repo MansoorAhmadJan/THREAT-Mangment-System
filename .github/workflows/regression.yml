@@ -1,0 +1,41 @@
+name: Regression tests
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Backend and frontend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install backend dependencies
+        working-directory: cybesec backen
+        run: npm ci
+
+      - name: Run regression tests
+        env:
+          CTMS_TEST_BROWSER: '1'
+        run: |
+          test -x /usr/bin/google-chrome || test -x /usr/bin/chromium
+          node --test 'cybesec backen/test/*.test.js' 'frontend/test/*.test.js'
