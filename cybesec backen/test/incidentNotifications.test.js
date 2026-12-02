@@ -72,8 +72,11 @@ test("incident sockets reject missing, malformed, expired, and unauthorized cred
     [{ token: tokenFor("Admin", { expiresIn: "5m", algorithm: "HS384" }) }, "Unauthorized"],
     [{ token: tokenFor("Admin", { expiresIn: "5m" }, "1") }, "Unauthorized"],
     [{ token: tokenFor("Admin", { expiresIn: "5m" }, 0) }, "Unauthorized"],
-    [{ token: tokenFor("Other") }, "Forbidden"],
-    [{ token: tokenFor(undefined) }, "Forbidden"],
+    ...[null, undefined, "", "admin", "Admin ", "Other", ["Admin"]].map(role => {
+      const token = tokenFor("Admin");
+      sessions.get(jwt.decode(token).jti).role = role;
+      return [{ token }, "Unauthorized"];
+    }),
   ];
   await Promise.all(rejected.map(async ([auth, message]) => {
     const socket = client(auth);
@@ -91,7 +94,11 @@ test("incident sockets fail closed without a configured signing key", { timeout:
 
 test("both synthetic notifications reach all CTMS reader roles and stay in the readers room", { timeout: 5000 }, async t => {
   const { io, client } = await startFixture(t);
-  const readers = ["Admin", "Analyst", "Viewer"].map(role => client({ token: tokenFor(role) }));
+  const readers = ["Admin", "Analyst", "Viewer"].map(role => {
+    const token = tokenFor("Admin");
+    sessions.get(jwt.decode(token).jti).role = role;
+    return client({ token });
+  });
   const nonMember = client({ token: tokenFor("Admin") });
   assert.deepEqual(await Promise.all([...readers, nonMember].map(connectResult)), [null, null, null, null]);
   const serverSocket = io.of("/").sockets.get(nonMember.id);
@@ -176,6 +183,23 @@ test("a revoked session cannot receive incident notifications or reconnect", { t
   sessions.delete(jwt.decode(token).jti);
   await notifyIncidentReaders(io, "incident_updated", { id: 1, status: "Resolved" });
   assert.equal(await disconnected, "io server disconnect");
+  assert.deepEqual(received, []);
+  assert.equal(await connectResult(client({ token })), "Unauthorized");
+});
+
+test("a connection loses incident access when its current account role becomes invalid", { timeout: 5000 }, async t => {
+  const { io, client } = await startFixture(t);
+  const token = tokenFor("Viewer");
+  const socket = client({ token });
+  assert.equal(await connectResult(socket), null);
+  const received = [];
+  socket.onAny(event => received.push(event));
+  const disconnected = once(socket, "disconnect");
+
+  sessions.get(jwt.decode(token).jti).role = null;
+  await notifyIncidentReaders(io, "incident_updated", { id: 1, status: "Resolved" });
+  const [reason] = await disconnected;
+  assert.equal(reason, "io server disconnect");
   assert.deepEqual(received, []);
   assert.equal(await connectResult(client({ token })), "Unauthorized");
 });

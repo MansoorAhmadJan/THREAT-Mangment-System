@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const { isAccountRole } = require("./accountRoles");
 const { sessionIdPattern } = require("./sessionStore");
 
 function verifySessionToken(token, secret) {
@@ -25,8 +26,11 @@ function bearerToken(req) {
   return /^Bearer ([^\s]+)$/i.exec(req.get("authorization") || "")?.[1];
 }
 
-function sessionDeadline(token, session) {
-  return Math.min(token.expiresAt, session.expiresAt) * 1000;
+function activeSessionDeadline(token, session) {
+  if (!isAccountRole(session?.role)) return null;
+
+  const expiresAt = Math.min(token.expiresAt, session.expiresAt) * 1000;
+  return expiresAt > Date.now() ? expiresAt : null;
 }
 
-module.exports = { bearerToken, sessionDeadline, verifySessionToken };
+module.exports = { activeSessionDeadline, bearerToken, verifySessionToken };

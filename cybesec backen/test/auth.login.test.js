@@ -225,6 +225,8 @@ test("contains a JWT signing error and hides its details", async (t) => {
 for (const [reason, account] of [
   ["was deleted", null],
   ["was disabled", { ...user, disabled_at: new Date() }],
+  ["has no role", { ...user, disabled_at: null, role: null }],
+  ["has an invalid role", { ...user, disabled_at: null, role: "admin" }],
   ["changed its password", { ...user, disabled_at: null, password: randomBytes(32).toString("hex") }],
   ["changed its username", { ...user, disabled_at: null, username: "renamed-analyst" }],
 ]) {

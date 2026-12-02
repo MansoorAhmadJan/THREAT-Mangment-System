@@ -3,6 +3,7 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const db = require("../config/db").promise();
+const { isAccountRole } = require("../accountRoles");
 const { createSessionStore } = require("../sessionStore");
 const { bearerToken, verifySessionToken } = require("../sessionAuth");
 
@@ -21,7 +22,7 @@ async function issueSession(user) {
       [user.user_id]
     );
 
-    if (!account || account.disabled_at !== null ||
+    if (!account || account.disabled_at !== null || !isAccountRole(account.role) ||
         account.password !== user.password || account.username !== user.username) {
       return null;
     }

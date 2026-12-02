@@ -1,4 +1,4 @@
-const { bearerToken, sessionDeadline, verifySessionToken } = require("../sessionAuth");
+const { activeSessionDeadline, bearerToken, verifySessionToken } = require("../sessionAuth");
 
 module.exports = function createAuthMiddleware(sessionStore, jwtSecret) {
   return async (req, res, next) => {
@@ -15,7 +15,7 @@ module.exports = function createAuthMiddleware(sessionStore, jwtSecret) {
       return res.status(503).json({ error: "Unable to validate session" });
     }
 
-    if (!session || !(sessionDeadline(identity, session) > Date.now())) {
+    if (activeSessionDeadline(identity, session) === null) {
       return res.status(401).json({ error: "Invalid or expired token" });
     }
 

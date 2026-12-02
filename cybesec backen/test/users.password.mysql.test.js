@@ -382,6 +382,45 @@ test("user account security on disposable MySQL", {
     });
   }
 
+  await t.test("partial user updates keep omitted fields and reject invalid role values", async () => {
+    const username = "fixture-partial-role";
+    const email = "partial@example.invalid";
+    const id = await createUser(username, "Analyst");
+    const update = body => request(`/users/${id}`, "PUT", body, adminToken);
+    const profile = async () => (await pool.execute(
+      "SELECT username, email, role FROM users WHERE user_id = ?", [id]
+    ))[0][0];
+
+    assert.equal((await update({ email })).status, 200);
+    assert.deepEqual(await profile(), { username, email, role: "Analyst" });
+    assert.equal((await update({ role: "Viewer" })).status, 200);
+    assert.deepEqual(await profile(), { username, email, role: "Viewer" });
+
+    const priorAudit = await auditFor(id);
+    for (const role of [null, "", "admin", "Admin ", "Other", ["Admin"], { role: "Admin" }]) {
+      assert.equal((await update({ role })).status, 400);
+    }
+    assert.deepEqual(await profile(), { username, email, role: "Viewer" });
+    assert.deepEqual(await auditFor(id), priorAudit);
+  });
+
+  await t.test("legacy invalid account roles block login and already issued HTTP sessions", async () => {
+    for (const [label, role] of [["missing", null], ["invalid", "admin"]]) {
+      const username = `fixture-role-${label}`;
+      const id = await createUser(username, "Viewer");
+      const token = await tokenFor(username);
+      assert.equal(await access(token), 204);
+      // Model an account row created outside current API validation.
+      await pool.execute("UPDATE users SET role = ? WHERE user_id = ?", [role, id]);
+      assert.equal(await access(token), 401);
+      const response = await login(username, oldSecret);
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: "Wrong username or password" });
+      const [[{ count }]] = await pool.execute("SELECT COUNT(*) AS count FROM user_sessions WHERE user_id = ?", [id]);
+      assert.equal(count, 1);
+    }
+  });
+
   const lastAdminError = { error: "Cannot remove the last active administrator" };
   const activeAdmins = async () => (await pool.query(
     "SELECT user_id FROM users WHERE disabled_at IS NULL AND CAST(role AS BINARY) = 'Admin' ORDER BY user_id"

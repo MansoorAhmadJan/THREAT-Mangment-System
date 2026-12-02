@@ -1,10 +1,8 @@
-const { sessionDeadline, verifySessionToken } = require("./sessionAuth");
+const { activeSessionDeadline, verifySessionToken } = require("./sessionAuth");
 
 const incidentReaders = "incident-readers";
 const sessionStores = new WeakMap();
 const pendingNotifications = new WeakMap();
-// The incident list is readable by all three CTMS roles. Write permissions are separate.
-const incidentReaderRoles = new Set(["Admin", "Analyst", "Viewer"]);
 
 function configureIncidentNotifications(io, jwtSecret, sessionStore) {
   sessionStores.set(io, sessionStore);
@@ -18,13 +16,12 @@ function configureIncidentNotifications(io, jwtSecret, sessionStore) {
     } catch {
       return next(new Error("Unauthorized"));
     }
-    if (!session || !(sessionDeadline(identity, session) > Date.now())) {
-      return next(new Error("Unauthorized"));
-    }
-    if (!incidentReaderRoles.has(session.role)) return next(new Error("Forbidden"));
+    const expiresAt = activeSessionDeadline(identity, session);
+    if (expiresAt === null) return next(new Error("Unauthorized"));
 
+    // All authenticated account roles can read incidents. Write permissions are separate.
     socket.data.identity = identity;
-    socket.data.expiresAt = sessionDeadline(identity, session);
+    socket.data.expiresAt = expiresAt;
     next();
   });
 
@@ -66,8 +63,7 @@ async function notifyIncidentReaders(io, event, payload) {
       }
       if (!socket.connected || !socket.rooms.has(incidentReaders)) return;
       if (socket.data.expiresAt <= Date.now()) return;
-      if (!session || !(sessionDeadline(identity, session) > Date.now()) ||
-          !incidentReaderRoles.has(session.role)) {
+      if (activeSessionDeadline(identity, session) === null) {
         socket.disconnect(true);
         return;
       }

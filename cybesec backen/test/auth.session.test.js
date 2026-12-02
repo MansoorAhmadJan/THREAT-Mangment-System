@@ -34,6 +34,25 @@ test("HTTP uses the active session's current role and rejects the same token aft
   assert.equal((await authenticate(middleware, token)).status, 401);
 });
 
+test("HTTP accepts only supported current account roles", async () => {
+  const token = jwt.sign({ user_id: 42, role: "Admin" }, secret, { jwtid: randomUUID(), expiresIn: "5m" });
+  const session = { expiresAt: jwt.decode(token).exp };
+  const middleware = createAuthMiddleware({
+    async findActiveSession() { return session; },
+  }, secret);
+
+  for (const role of [null, undefined, "", "admin", "Admin ", "Other", ["Admin"]]) {
+    session.role = role;
+    assert.deepEqual(await authenticate(middleware, token), {
+      status: 401, body: { error: "Invalid or expired token" },
+    });
+  }
+  for (const role of ["Admin", "Analyst", "Viewer"]) {
+    session.role = role;
+    assert.deepEqual(await authenticate(middleware, token), { user_id: 42, role });
+  }
+});
+
 test("HTTP rejects legacy JWTs before lookup and fails closed if MySQL is unavailable", async () => {
   let lookups = 0;
   const middleware = createAuthMiddleware({

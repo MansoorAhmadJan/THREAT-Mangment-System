@@ -3,6 +3,7 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const db = require("../config/db");
 const { body, param, validationResult } = require("express-validator");
+const { isAccountRole } = require("../accountRoles");
 const requireRole = require("../middleware/requireRole");
 const { createSessionStore } = require("../sessionStore");
 
@@ -104,7 +105,7 @@ router.post("/",
   requireRole("Admin"),
   body("username").trim().notEmpty().withMessage("username is required"),
   body("email").optional({ checkFalsy: true }).isEmail().withMessage("email must be valid"),
-  body("role").optional().isIn(["Admin", "Analyst", "Viewer"]).withMessage("Invalid role"),
+  body("role").optional().custom(isAccountRole).withMessage("Invalid role"),
   body("password").notEmpty().withMessage("Password is required")
     .isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
   async (req, res) => {
@@ -142,7 +143,7 @@ router.put("/:id",
   param("id").isInt({ min: 1, max: 2147483647 }).withMessage("Invalid user id"),
   body("username").optional().trim().notEmpty().withMessage("username cannot be empty"),
   body("email").optional({ checkFalsy: true }).isEmail().withMessage("email must be valid"),
-  body("role").optional().isIn(["Admin", "Analyst", "Viewer"]).withMessage("Invalid role"),
+  body("role").optional().custom(isAccountRole).withMessage("Invalid role"),
   async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
