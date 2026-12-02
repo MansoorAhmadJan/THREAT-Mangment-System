@@ -1,17 +1,25 @@
-const jwt = require("jsonwebtoken");
+const { activeSessionDeadline, bearerToken, verifySessionToken } = require("../sessionAuth");
 
-module.exports = (req, res, next) => {
-  const authHeader = req.headers["authorization"];
-  const token = authHeader && authHeader.split(" ")[1];
+module.exports = function createAuthMiddleware(sessionStore, jwtSecret) {
+  return async (req, res, next) => {
+    const token = bearerToken(req);
+    if (!token) return res.status(401).json({ error: "No token provided" });
 
-  if (!token) {
-    return res.status(401).json({ error: "No token provided" });
-  }
+    const identity = verifySessionToken(token, jwtSecret);
+    if (!identity) return res.status(401).json({ error: "Invalid or expired token" });
 
-  try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    let session;
+    try {
+      session = await sessionStore.findActiveSession(identity);
+    } catch {
+      return res.status(503).json({ error: "Unable to validate session" });
+    }
+
+    if (activeSessionDeadline(identity, session) === null) {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+
+    req.user = { user_id: identity.userId, role: session.role };
     next();
-  } catch (err) {
-    return res.status(403).json({ error: "Invalid or expired token" });
-  }
+  };
 };

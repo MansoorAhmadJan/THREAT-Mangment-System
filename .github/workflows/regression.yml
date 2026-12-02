@@ -1,0 +1,50 @@
+name: Regression tests
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Backend and frontend tests
+    runs-on: windows-2025
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install backend dependencies
+        working-directory: cybesec backen
+        run: npm ci
+
+      - name: Run regressions with disposable MySQL and Chromium
+        run: |
+          if (!(Test-Path -LiteralPath 'C:\Program Files\Google\Chrome\Application\chrome.exe') -and
+              !(Test-Path -LiteralPath 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')) {
+            throw 'Chrome or Edge is required for the browser regression tests.'
+          }
+          $mysqld = (Get-Command mysqld.exe -ErrorAction SilentlyContinue).Source
+          if (!$mysqld) {
+            $mysqlRoots = @("$env:ProgramFiles\MySQL", "$env:ChocolateyInstall\lib\mysql", 'C:\tools\mysql')
+            $mysqld = Get-ChildItem -LiteralPath $mysqlRoots -Filter 'mysqld.exe' -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'mysql.exe') } |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!$mysqld) { throw 'The MySQL server and client binaries are required for integration tests.' }
+          node 'cybesec backen/test/runMysqlRegression.js' $mysqld

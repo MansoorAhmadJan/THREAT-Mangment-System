@@ -64,6 +64,7 @@ System Active
   <th data-col="username" onclick="window._table?.sortBy('username')">USERNAME <span class="sort-icon">⇅</span></th>
   <th data-col="email" onclick="window._table?.sortBy('email')">EMAIL <span class="sort-icon">⇅</span></th>
   <th data-col="role" onclick="window._table?.sortBy('role')">ROLE <span class="sort-icon">⇅</span></th>
+  <th data-col="status" onclick="window._table?.sortBy('status')">STATUS <span class="sort-icon">⇅</span></th>
   <th data-col="created_at" onclick="window._table?.sortBy('created_at')">CREATED <span class="sort-icon">⇅</span></th>
   <th>ACTION</th>
 </tr></thead>
@@ -91,8 +92,9 @@ System Active
 <div class="modal-title">CHANGE PASSWORD</div>
 <input type="hidden" id="pwUserId"/>
 <div style="font-size:12px;color:var(--subtext);margin-bottom:16px;" id="pwUsername"></div>
-<div class="form-group"><label>NEW PASSWORD</label><input type="password" id="newPw" placeholder="Enter new password"/></div>
-<div class="form-group"><label>CONFIRM PASSWORD</label><input type="password" id="confirmPw" placeholder="Confirm new password"/></div>
+<div class="form-group"><label for="currentPw">CURRENT PASSWORD (REQUIRED FOR YOUR OWN ACCOUNT)</label><input type="password" id="currentPw" autocomplete="current-password"/></div>
+<div class="form-group"><label for="newPw">NEW PASSWORD</label><input type="password" id="newPw" placeholder="Enter new password" autocomplete="new-password"/></div>
+<div class="form-group"><label for="confirmPw">CONFIRM PASSWORD</label><input type="password" id="confirmPw" placeholder="Confirm new password" autocomplete="new-password"/></div>
 <div style="display:flex;gap:10px;justify-content:flex-end">
 <button class="btn btn-red" onclick="closePwModal()">CANCEL</button>
 <button class="btn btn-green" onclick="savePassword()">CHANGE</button>
@@ -105,7 +107,7 @@ System Active
     <div class="confirm-msg" id="confirmMsg">Are you sure?</div>
     <div class="confirm-btns">
       <button class="btn btn-red" onclick="confirmNo()">CANCEL</button>
-      <button class="btn" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
+      <button class="btn" id="userConfirmAction" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
     </div>
   </div>
 </div>
@@ -126,34 +128,76 @@ System Active
 </script>
 <script src="js/app.js"></script>
 <script>
-const roleColors={Admin:"badge-critical",Analyst:"badge-medium",Viewer:"badge-low"};
+const roleColors = new Map([["Admin", "badge-critical"], ["Analyst", "badge-medium"], ["Viewer", "badge-low"]]);
+const userHtmlEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function escapeUserText(value) {
+  const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
+  return text.replace(/[&<>"']/g, character => userHtmlEntities[character]);
+}
+
+function isUserId(id) { return Number.isSafeInteger(id) && id > 0; }
+
 window._table = new CyberTable({
   tbodyId:"tbody", searchId:"searchBox",
   filterSelects:[{id:"roleFilter",col:"role"}],
   countId:"recordCount", paginationId:"pagination",
-  columns:[{key:"user_id",label:"ID"},{key:"username",label:"Username"},{key:"email",label:"Email"},{key:"role",label:"Role"},{key:"created_at",label:"Created"}],
-  renderRow: u => `
-    <tr>
-    <td style="color:var(--subtext)">${u.user_id}</td>
+  columns:[{key:"user_id",label:"ID"},{key:"username",label:"Username"},{key:"email",label:"Email"},{key:"role",label:"Role"},{key:"status",label:"Status"},{key:"created_at",label:"Created"}],
+  renderRow: u => {
+    const username = typeof u.username === "string" ? u.username : "";
+    const created = typeof u.created_at === "string" ? u.created_at.substring(0,10) : "";
+    const roleClass = roleColors.get(u.role) ?? "badge-low";
+    const isDisabled = u.status === "Disabled";
+    const validId = isUserId(u.user_id);
+    const rowId = validId ? ` data-user-id="${u.user_id}"` : "";
+    const disabled = validId ? "" : " disabled";
+
+    return `
+    <tr${rowId}>
+    <td style="color:var(--subtext)">${escapeUserText(u.user_id)}</td>
     <td>
       <div style="display:flex;align-items:center;gap:10px">
         <div style="width:28px;height:28px;border-radius:50%;background:rgba(0,212,255,0.15);border:1px solid var(--cyan);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--cyan);font-weight:bold;flex-shrink:0">
-          ${(u.username||"??").substring(0,2).toUpperCase()}
+          ${escapeUserText((username || "??").substring(0,2).toUpperCase())}
         </div>
-        <strong>${u.username}</strong>
+        <strong>${escapeUserText(username)}</strong>
       </div>
     </td>
-    <td style="color:var(--subtext)">${u.email||"—"}</td>
-    <td><span class="badge ${roleColors[u.role]||'badge-low'}">${u.role||"Viewer"}</span></td>
-    <td style="color:var(--subtext);font-size:12px">${(u.created_at||"").substring(0,10)}</td>
+    <td style="color:var(--subtext)">${escapeUserText(u.email || "—")}</td>
+    <td><span class="badge ${roleClass}">${escapeUserText(u.role || "Viewer")}</span></td>
+    <td><span class="badge ${isDisabled ? "badge-critical" : "badge-low"}">${isDisabled ? "Disabled" : "Active"}</span></td>
+    <td style="color:var(--subtext);font-size:12px">${escapeUserText(created)}</td>
     <td style="display:flex;gap:4px;flex-wrap:wrap">
-      <button class="btn btn-sm" onclick="editModal(${u.user_id})">EDIT</button>
-      <button class="btn btn-sm" style="border-color:#ff8c00;color:#ff8c00" onclick="openPwModal(${u.user_id},'${u.username}')">PWD</button>
-      <button class="btn btn-red btn-sm" onclick="del(${u.user_id})">DEL</button>
+      <button class="btn btn-sm" data-user-action="edit"${disabled}>EDIT</button>
+      <button class="btn btn-sm" style="border-color:#ff8c00;color:#ff8c00" data-user-action="password"${disabled}>PWD</button>
+      <button class="btn btn-red btn-sm" data-user-action="disable"${isDisabled ? " disabled" : disabled}>DISABLE</button>
+      <button class="btn btn-red btn-sm" data-user-action="delete"${disabled}>DEL</button>
     </td>
-    </tr>`
+    </tr>`;
+  }
 });
-async function load(){ const data=await authFetch(API+"users").then(r=>r.json()); window._table.load(data); }
+
+document.getElementById("tbody").addEventListener("click", event => {
+  const button = event.target.closest("button[data-user-action]");
+  if (!button || button.disabled) return;
+  const id = Number(button.closest("tr")?.dataset.userId);
+  if (!isUserId(id)) return;
+  const user = window._table.allData.find(record => record.user_id === id);
+  if (!user) return;
+
+  switch (button.dataset.userAction) {
+    case "edit": openModal(user); break;
+    case "password": openPwModal(id, user.username); break;
+    case "disable": if (user.status === "Active") disableUser(id); break;
+    case "delete": del(id); break;
+  }
+});
+
+async function load(){
+  const response=await authFetch(API+"users");
+  if(!response.ok){showToast("Unable to list users","error");return;}
+  const data=await response.json();
+  window._table.load(data.map(user=>({...user,status:user.disabled_at == null?"Active":"Disabled"})));
+}
 function openModal(editData=null){
   document.getElementById("pwGroup").style.display=editData?"none":"block";
   if(editData){
@@ -171,14 +215,20 @@ function openModal(editData=null){
   }
   document.getElementById("modal").classList.add("active");
 }
-function editModal(id){ openModal(window._table.allData.find(x=>x.user_id===id)); }
+async function userWriteSucceeded(response,fallback){
+  if(response.ok) return true;
+  const detail=await response.json().catch(()=>({}));
+  showToast(detail.error || fallback,"error");
+  return false;
+}
 async function save(){
   const editId=document.getElementById("editId").value;
   const body={username:document.getElementById("f1").value,email:document.getElementById("f2").value,role:document.getElementById("f4").value};
   if(!editId) body.password=document.getElementById("f3").value;
   if(!body.username){showToast("Username is required","error");return;}
   if(editId){
-    await authFetch(API+"users/"+editId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const response=await authFetch(API+"users/"+editId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!(await userWriteSucceeded(response,"Unable to update user"))) return;
     showToast("User updated");
   } else {
     if(!body.password){showToast("Password is required","error");return;}
@@ -189,23 +239,48 @@ async function save(){
 }
 function openPwModal(id,uname){
   document.getElementById("pwUserId").value=id;
-  document.getElementById("pwUsername").textContent="Changing password for: "+uname;
+  document.getElementById("pwUsername").textContent="Changing password for: "+(typeof uname === "string" ? uname : "");
+  document.getElementById("currentPw").value="";
   document.getElementById("newPw").value="";
   document.getElementById("confirmPw").value="";
   document.getElementById("pwModal").classList.add("active");
 }
 async function savePassword(){
   const id=document.getElementById("pwUserId").value;
+  const currentPw=document.getElementById("currentPw");
   const np=document.getElementById("newPw").value;
   const cp=document.getElementById("confirmPw").value;
   if(!np){showToast("Password cannot be empty","error");return;}
   if(np!==cp){showToast("Passwords do not match","error");return;}
-  await authFetch(API+"users/"+id+"/password",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:np})});
+  const body={password:np};
+  if(currentPw.value) body.currentPassword=currentPw.value;
+  const response=await authFetch(API+"users/"+id+"/password",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(!(await userWriteSucceeded(response,"Unable to change password"))) return;
   closePwModal();showToast("Password changed successfully");
 }
-function del(id){ showConfirm("Delete this user? They will lose all access.",async()=>{ await authFetch(API+"users/"+id,{method:"DELETE"}); load();showToast("User deleted","error"); }); }
+function disableUser(id){
+  document.getElementById("userConfirmAction").textContent="DISABLE";
+  showConfirm("Disable this account? The user will be signed out and blocked from signing in. Their records will be kept.",async()=>{
+    const response=await authFetch(API+"users/"+id+"/disable",{method:"PUT"});
+    if(!(await userWriteSucceeded(response,"Unable to disable user"))) return;
+    showToast("User disabled");
+    await load();
+  },"CONFIRM DISABLE");
+}
+function del(id){
+  document.getElementById("userConfirmAction").textContent="DELETE";
+  showConfirm("Delete this user? They will lose all access.",async()=>{
+    const response=await authFetch(API+"users/"+id,{method:"DELETE"});
+    if(!(await userWriteSucceeded(response,"Unable to delete user"))) return;
+    showToast("User deleted");
+    await load();
+  });
+}
 function closeModal(){document.getElementById("modal").classList.remove("active");}
-function closePwModal(){document.getElementById("pwModal").classList.remove("active");}
+function closePwModal(){
+  for(const id of ["currentPw","newPw","confirmPw"]) document.getElementById(id).value="";
+  document.getElementById("pwModal").classList.remove("active");
+}
 load();
 </script>
 

@@ -25,12 +25,15 @@ border:none;cursor:pointer;font-family:"Courier New",monospace;
 font-size:14px;letter-spacing:2px;border-radius:4px;font-weight:bold;}
 .lbtn:hover{opacity:.85;}
 #err{color:#ff3e6c;font-size:12px;text-align:center;margin-top:12px;}
+#logoutStatus{color:#e0e6f0;font-size:12px;line-height:1.5;margin-bottom:16px;}
+#logoutStatus[data-result="local"]{color:#ffbf73;}
 </style>
 </head>
 <body>
 <div class="box">
 <div class="logo">CYBERSEC</div>
 <div class="sub">THREAT MANAGEMENT SYSTEM</div>
+<div id="logoutStatus" role="status" hidden></div>
 <label>USERNAME</label>
 <input type="text" id="username" placeholder="Enter username"/>
 <label>PASSWORD</label>
@@ -39,6 +42,22 @@ font-size:14px;letter-spacing:2px;border-radius:4px;font-weight:bold;}
 <div id="err"></div>
 </div>
 <script>
+(function showLogoutResult(){
+  let result;
+  try{
+    result=sessionStorage.getItem("cy_logout_result");
+    sessionStorage.removeItem("cy_logout_result");
+  } catch { return; }
+  if(result!=="revoked" && result!=="local") return;
+
+  const status=document.getElementById("logoutStatus");
+  status.dataset.result=result;
+  status.textContent=result==="revoked"
+    ? "Signed out. The server confirmed this session is no longer active."
+    : "Signed out on this browser only. Server revocation could not be confirmed.";
+  status.hidden=false;
+})();
+
 async function login(){
   const username=document.getElementById("username").value.trim();
   const password=document.getElementById("password").value.trim();
