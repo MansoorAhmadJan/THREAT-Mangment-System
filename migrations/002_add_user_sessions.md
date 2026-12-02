@@ -1,32 +1,56 @@
-# Prepare database-backed user sessions
+# Deploy database-backed user sessions
 
-Migration 002 is additive. Existing users remain enabled because the new column defaults to NULL. The current application does not use the session store, so this migration alone has no effect on login, logout, account changes, tokens, or Socket.IO.
+Migration 002 adds `users.disabled_at` and the `user_sessions` table. Existing accounts stay enabled because the new column defaults to `NULL`. Apply the schema before deploying the session-enforcing backend. The schema change can run while the JWT-only backend is still serving traffic. Turning on session enforcement requires a coordinated cutover.
 
-## Order and verification
+## Prerequisites
 
-1. On an existing installation, confirm that the expected prior migrations, including 001, have been applied. Use migration 002 on that installation. Use the updated schema dump only for a fresh, empty installation and do not run migration 002 on top of it.
-2. Before executing 002, verify the server UUID and selected schema in the same session that will run it. Stop if either differs from the approved target. Inspect the existing Users definition and verify that it is InnoDB with a signed INT primary key and no disabled_at column. Confirm that user_sessions does not already exist. Take a recovery backup and schedule the DDL with awareness of metadata locks.
-3. Run 002 once on the verified target using a deployment account with ALTER, CREATE, and INSERT privileges on `users` for `ALTER TABLE`, CREATE for `user_sessions`, and REFERENCES on `users` for the foreign key. Stop on the first error. Verify the nullable disabled_at column, empty InnoDB session table, three indexes including the primary key, and the session foreign key and cascade. Existing user records and references must be preserved.
-4. Rehearse both a fresh installation and an upgrade on disposable MySQL before enabling the store in the application. The schema now contains nine tables. The future runtime account will need SELECT on the relevant Users columns and SELECT, INSERT, and DELETE on user_sessions. The runtime account does not need DDL privileges for this store.
+1. Confirm the approved MySQL server UUID, schema, backend release, and every instance or route that serves HTTP or Socket.IO. Use [migration 001](001_drop_trg_patch_insert.md) to verify the prior patch-audit migration where applicable. Rehearse the fresh install, upgrade, and cutover on disposable MySQL.
+2. For an upgrade, take a recoverable backup and schedule the DDL with awareness of metadata locks. Verify that `users` uses InnoDB with a signed `INT` primary key on `user_id`. Confirm that `disabled_at` and `user_sessions` are absent. If either already exists, check migration history and follow the partial-failure procedure below. For a fresh, empty installation, import [the current schema dump](../schema_final.sql), which already contains both objects.
+3. Use a deployment account with `ALTER`, `CREATE`, and `INSERT` on `users`, `CREATE` for `user_sessions`, and `REFERENCES` on `users` for the new foreign key. The application account needs `SELECT` on the required `users` columns, `SELECT`, `INSERT`, and `DELETE` on `user_sessions`, and the existing permissions to update users and insert audit entries. Confirm that it can update `disabled_at` and run the application's locking reads. [MySQL ALTER TABLE](https://dev.mysql.com/doc/refman/8.0/en/alter-table.html) · [MySQL foreign keys](https://dev.mysql.com/doc/refman/8.0/en/create-table-foreign-keys.html) · [MySQL locking reads](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
+4. Verify that every replacement backend uses the approved session database and has the same configured `JWT_SECRET`. Keep app and database clocks synchronized. Confirm that at least one enabled account has the exact role `Admin`. The accepted roles are `Admin`, `Analyst`, and `Viewer`. Accounts with a missing or unsupported role will be denied access.
+5. Schedule a cutover window and tell users they will need to sign in again. Prepare disposable verification accounts and a legacy token from a controlled account if rehearsing an upgrade. Keep tokens, session identifiers, and digests out of deployment logs and tickets.
 
-## Store contract
+## Apply the schema
 
-Create a store with the MySQL promise pool for standalone calls or an already acquired promise connection for calls that belong to a transaction. Use the same connection for related operations. Ordinary store methods leave transaction management to the caller. `withLockedActiveSession` takes a pool and manages a short transaction for Socket.IO dispatch. Promise rejections propagate to callers. Treat failed authorization reads as unavailable and fail closed. Keep internal errors, raw session identifiers, and digests out of public responses and logs.
+1. On an upgrade, explicitly select the target schema and run the following check on the same MySQL connection that will run the DDL. Stop if the database is `NULL` or either value differs from the approved target. Repeat the check if the runner opens a new connection.
 
-Session creation generates a UUID and writes only its binary SHA-256 digest. The returned raw identifier is for the future JWT jti claim. Return login success only after a successful session insert and transaction commit. A null result means no eligible account or no remaining lifetime at insert time. The store compares expiry with the database clock using Unix seconds. Future callers must supply the JWT's absolute expiry, keep the eight-hour maximum, and set disabled_at in UTC when implementing account disabling.
+   ```sql
+   SELECT @@server_uuid AS server_uuid, DATABASE() AS selected_database;
+   SHOW CREATE TABLE `users`;
+   ```
 
-An active lookup binds both the user ID and the identifier digest. It returns a row only for an existing, enabled account and a session whose expiry is strictly in the future. The account-status lookup returns the stored role and disable timestamp, or null for a missing user. These ordinary reads do not acquire explicit locks.
+2. Run [migration 002](002_add_user_sessions.sql) once on that connection. Stop on the first error. On a fresh installation, verify the imported schema directly.
+3. Inspect the resulting definitions and verify that existing user records and references were preserved. Before enabling session writers, the new session table should be empty.
 
-For Socket.IO dispatch, use a locking read of the account followed by one of the session in the same transaction. Check the current role, expiry, and socket membership, then enqueue synchronously while the shared locks are held. When revocation commits first, the locking read sees the revoked state and skips delivery. When dispatch holds the locks first and enqueues, revocation waits until the transaction releases them. This guarantee concerns server-side enqueue order. Bytes already queued can reach the client after revocation commits. Do not wait for transport delivery or client acknowledgement while holding database locks.
+   ```sql
+   SHOW CREATE TABLE `users`;
+   SHOW CREATE TABLE `user_sessions`;
+   SHOW INDEX FROM `user_sessions`;
+   SELECT COUNT(*) AS session_count FROM `user_sessions`;
+   ```
 
-Expired-session listing returns user IDs and expiry times without session material. Cleanup independently checks expiry in the delete statement and limits each batch. No scheduler is installed by this migration.
+   Verify that `users.disabled_at` is nullable `DATETIME(6)` with a default of `NULL`. Verify that `user_sessions` uses InnoDB, has a `BINARY(32)` primary key on `session_hash`, stores expiry as `BIGINT UNSIGNED NOT NULL`, has indexes on `user_id` and `expires_at`, and references `users.user_id` with `ON DELETE CASCADE`.
+
+## Cut over HTTP and Socket.IO together
+
+1. Stage the session-enforcing backend and matching frontend behind a maintenance gate or on a private verification route. Check startup and database access before opening public traffic.
+2. Pause public HTTP and Socket.IO traffic during the switch. Remove JWT-only instances from every upstream, including any direct route and any pool used for WebSocket upgrades. Drain in-flight HTTP requests and shut down the old instances so existing Socket.IO connections close. Removing them from the load balancer alone can leave already connected clients on the old code.
+3. Verify that every backend reachable through either transport runs the session-enforcing build. With the gate still in place, verify that a newly issued login token works over both transports and that a legacy token is rejected. Reopen traffic to the new pool once those checks pass. Avoid a mixed release where a JWT-only instance can still issue legacy tokens or accept a token whose session has been revoked.
+4. Require a fresh sign-in for clients holding a JWT from a JWT-only release. No session rows are backfilled. Legacy JWTs lack a matching active session and are rejected by protected HTTP routes and new Socket.IO connections even if their signatures and expiry are otherwise valid. Already issued database-backed tokens remain usable only while their session and account pass the current checks.
+
+## Verify the release
+
+Use controlled accounts and clients for acceptance checks. Exercise destructive account operations, forced expiry, and concurrent delivery in the rehearsal environment.
+
+- **Login and session storage.** Sign in as an enabled user with a supported role. Confirm login succeeds only after creating a session with a stored SHA-256 digest and matching eight-hour JWT and session expiration. Confirm that new HTTP and Socket.IO connections accept the new token and reject the legacy token.
+- **Current access.** Verify that HTTP and Socket.IO use the current database role. A disabled account or an account with an invalid role cannot sign in or use a session. The last active administrator cannot be disabled, deleted, or demoted.
+- **Session invalidation.** Sign in twice as a fixture user. Logging out revokes the current session and preserves the other one. A successful password change or account disable revokes all sessions for the affected account and records an audit entry in the same transaction. Successful permanent deletion removes sessions through the foreign key. Check revoked tokens against a protected HTTP route, a new Socket.IO connection, and incident delivery on a previously connected socket.
+- **Socket.IO ordering.** Dispatch checks expiry, the current role, and socket membership, then enqueues under shared account and session locks. A revocation that commits first suppresses the notification. If dispatch acquires the locks first, revocation waits through the enqueue. The server releases its locks without waiting for a client acknowledgement. A packet already queued can reach the client after revocation commits.
+- **Expiry and cleanup.** Expired sessions fail authentication independently of cleanup. Each backend process waits one minute between cleanup runs and deletes up to five batches of 100 expired rows per run. Verify on disposable data that cleanup removes expired rows and preserves active sessions. Check for repeated cleanup warnings and validate that graceful shutdown stops the timer before closing the database pool.
 
 ## Partial failure and rollback
 
-MySQL commits each DDL statement independently. If ALTER succeeds and CREATE fails, leave the additive column in place, verify its exact definition, and apply only the missing reviewed statement after resolving the error. Do not rerun the entire file blindly. If an object already exists with an unexpected definition, stop and investigate before proceeding.
-
-The safest Phase 1 rollback is to leave the unused schema in place. If removal is required before activation, verify that the session table is empty and no account disable timestamps are in use, then obtain separate approval for removing the table and column. Once later phases have populated these objects, removal would lose session or account-state data and requires a coordinated recovery plan.
-
-## Legacy JWTs
-
-Existing JWTs remain compatible throughout Phase 1. No session rows are backfilled. When a later rollout starts requiring a session record, coordinate the switch across all instances and require a fresh sign-in for legacy tokens. Do not keep instances that validate only the JWT active during that cutover. Rolling back to such an instance after enforcement begins would reintroduce acceptance of revoked tokens.
+- **Schema migration stops partway.** MySQL commits each DDL statement independently. If adding `disabled_at` succeeds and creating `user_sessions` fails, verify the column definition and apply only the missing, reviewed statement after resolving the error. If an existing object differs from the expected definition, keep the cutover gated until the schema is reconciled. [MySQL implicit commits](https://dev.mysql.com/doc/refman/8.0/en/implicit-commit.html)
+- **Before enforcement is exposed.** If schema verification or staging fails, keep the replacement backend gated. A verified, additive schema can remain in place while the staged release is corrected. Keep the backup and record which DDL statements completed.
+- **After enforcement is exposed.** Keep the migrated schema and use a known-good session-enforcing release or a forward fix. Keep HTTP and Socket.IO gated if session enforcement cannot be verified. Returning a JWT-only instance to service would let it accept tokens for revoked sessions and bypass account-state checks.
+- **Database recovery and forced sign-in.** Treat restoring an older snapshot as a separate recovery operation. Before reopening traffic, reconcile password, role, and disable changes made after the snapshot. Invalidate any tokens that could have survived or regained a session through the restore. A coordinated signing-key rotation across all enforcing instances invalidates existing JWTs and requires every user to sign in again. Keep revoked session rows absent. Dropping the table or column would discard session or account-state data and requires a separate recovery plan.
