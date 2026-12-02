@@ -238,10 +238,16 @@ test("frontend supplies the current JWT through Socket.IO auth and preserves inc
   let refreshes = 0;
   const handlers = new Map();
   const toasts = [];
+  const uiEvents = [];
   runInNewContext(source.slice(start, end), {
     logoutPending: false,
     incidentSocket: null,
-    document: { createElement: () => ({}), head: { appendChild: script => script.onload() } },
+    CustomEvent,
+    document: {
+      createElement: () => ({}),
+      head: { appendChild: script => script.onload() },
+      dispatchEvent: event => uiEvents.push(event),
+    },
     localStorage: { getItem: () => session },
     io: (url, options) => {
       connection = { url, options };
@@ -262,8 +268,16 @@ test("frontend supplies the current JWT through Socket.IO auth and preserves inc
   assert.equal(handshakeToken(), "next-fixture-token");
   session = "{";
   assert.equal(handshakeToken(), undefined);
+  handlers.get("connect")();
   handlers.get("new_incident")({ threat: "Fixture threat", system: "Fixture system", severity: "Low" });
   handlers.get("incident_updated")({});
+  handlers.get("disconnect")();
   assert.deepEqual(toasts, [["🟡 New incident: Fixture threat on Fixture system", "warning"]]);
   assert.equal(refreshes, 2);
+  assert.deepEqual(uiEvents.map(event => [event.type, event.detail.event ?? event.detail]), [
+    ["ctms:incident-connection", true],
+    ["ctms:incident-activity", "new_incident"],
+    ["ctms:incident-activity", "incident_updated"],
+    ["ctms:incident-connection", false],
+  ]);
 });

@@ -13,3 +13,7 @@ This is a work in progress. Development, documentation and security review are o
 - Apply secure development principles and document improvements over time.
 
 Further documentation will be added after the relevant development and review milestones are complete.
+
+## Frontend development
+
+From the repository root, run `npm ci` on Node.js 20 or newer. This builds the pinned browser assets used by Dashboard and Incidents into `frontend/vendor/`. Serve the `frontend/` directory on the configured frontend origin and use the existing backend API. Run `npm run build:frontend` after changing the vendor entry point.

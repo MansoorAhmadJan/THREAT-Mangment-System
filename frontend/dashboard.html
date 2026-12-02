@@ -1,239 +1,94 @@
-<!DOCTYPE html><html lang="en">
-<head><meta charset="UTF-8"><title>CyberSec | Dashboard</title>
-<link rel="stylesheet" href="css/cyber.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
-<style>
-/* layout handled by cyber.css */
-/* sidebar handled by cyber.css */
-/* main handled by cyber.css */
-.ticker-wrap{background:#060d1a;border-bottom:1px solid #1a3a5c;padding:6px 0;overflow:hidden;}
-.ticker{display:flex;animation:ticker 40s linear infinite;white-space:nowrap;}
-.ticker-item{padding:0 32px;font-size:11px;letter-spacing:1px;}
-.ticker-item.red{color:#ff3e6c;}
-.ticker-item.yellow{color:#ffd700;}
-.ticker-item.cyan{color:#00d4ff;}
-@keyframes ticker{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
-.top-bar{background:#060d1a;border-bottom:1px solid #1a3a5c;padding:8px 24px;
-display:flex;align-items:center;justify-content:space-between;}
-.threat-high{background:rgba(255,62,108,0.15);border:1px solid #ff3e6c;
-color:#ff3e6c;padding:4px 14px;border-radius:4px;font-size:11px;
-letter-spacing:2px;display:flex;align-items:center;gap:6px;}
-.blink{animation:blink 1s infinite;}
-@keyframes blink{0%,100%{opacity:1}50%{opacity:0.2}}
-.clock-time{color:#00d4ff;font-size:20px;letter-spacing:3px;font-weight:bold;text-align:center;}
-.clock-date{color:#8899aa;font-size:10px;letter-spacing:1px;text-align:center;}
-.clock-tz{color:#00ff88;font-size:9px;text-align:center;}
-.trend{position:absolute;bottom:8px;right:8px;font-size:10px;}
-.trend-up{color:#00ff88;}
-.trend-down{color:#ff3e6c;}
-.charts-row{display:grid;grid-template-columns:1fr 280px;gap:16px;margin-bottom:16px;}
-.bottom-row{display:grid;grid-template-columns:1fr 280px;gap:16px;}
-.chart-card{background:#0d1b2e;border:1px solid #1a3a5c;border-radius:8px;padding:16px;}
-.chart-title{color:#00d4ff;font-size:10px;letter-spacing:2px;margin-bottom:12px;
-display:flex;justify-content:space-between;align-items:center;}
-.live-badge{background:rgba(0,255,136,0.1);border:1px solid #00ff88;
-color:#00ff88;font-size:9px;padding:2px 8px;border-radius:10px;
-animation:blink 2s infinite;}
-.legend{display:flex;flex-direction:column;gap:5px;margin-top:8px;}
-.legend-item{display:flex;align-items:center;justify-content:space-between;font-size:11px;}
-.legend-dot{width:8px;height:8px;border-radius:50%;margin-right:6px;flex-shrink:0;}
-.legend-left{display:flex;align-items:center;color:#8899aa;}
-.legend-count{color:#e0e6f0;font-weight:bold;}
-.sev-item{display:flex;align-items:center;margin-bottom:7px;}
-.sev-label{font-size:10px;color:#8899aa;width:50px;}
-.sev-bar-wrap{flex:1;background:#1a3a5c;border-radius:3px;height:4px;margin:0 8px;}
-.sev-bar{height:4px;border-radius:3px;}
-.sev-count{font-size:10px;color:#e0e6f0;width:14px;text-align:right;}
-.badge-count{background:#ff3e6c;color:white;font-size:9px;
-padding:1px 5px;border-radius:10px;margin-left:auto;}
-.recent-muted{color:#8899aa;}
-.recent-meta{font-size:11px;}
-.search-group{font-size:10px;color:var(--subtext);letter-spacing:1px;margin:8px 0 4px;}
-.search-result{display:block;color:inherit;text-decoration:none;padding:6px 10px;border:1px solid var(--border);
-border-radius:4px;margin-bottom:4px;font-size:12px;cursor:pointer;}
-.search-empty{color:var(--subtext);font-size:12px;text-align:center;padding:20px;}
-.search-summary{color:var(--subtext);font-size:11px;text-align:center;padding:8px;}
-</style>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTMS | Dashboard</title>
+  <link rel="stylesheet" href="css/cyber.css">
+  <link rel="stylesheet" href="vendor/soc-vendor.css">
+  <link rel="stylesheet" href="css/soc.css">
 </head>
-<body>
+<body class="soc-app" data-page="dashboard">
+  <a class="soc-skip" href="#soc-main">Skip to content</a>
+  <aside class="soc-sidebar" id="soc-sidebar"></aside>
+  <button class="soc-backdrop" id="soc-backdrop" type="button" aria-label="Close navigation" hidden></button>
+  <header class="soc-header" id="soc-header"></header>
+  <main class="soc-main" id="soc-main" tabindex="-1">
+    <div class="soc-page-heading atlas-heading">
+      <div>
+        <h1>Exposure Atlas</h1>
+        <p>Explore recorded threats and incidents across your environment.</p>
+      </div>
+      <div class="soc-refresh">
+        <span id="last-updated" role="status">Waiting for data</span>
+        <button class="soc-button" type="button" id="dashboard-refresh">↻ Refresh</button>
+      </div>
+    </div>
 
-<nav class="sidebar">
-<div class="sidebar-logo">CYBER<span>SEC</span></div>
-<div style="font-size:9px;color:#8899aa;padding:2px 20px 8px;letter-spacing:1px;">SOC Command Center</div>
-<div style="padding:6px 20px;display:flex;align-items:center;gap:6px;font-size:10px;color:#00ff88;border-bottom:1px solid #1a3a5c;">
-<span style="width:6px;height:6px;border-radius:50%;background:#00ff88;display:inline-block;animation:pulse 2s infinite;"></span>
-System Active
-<span style="margin-left:auto;font-size:9px;color:#8899aa;" id="uptime">00:00:00</span>
-</div>
-<div style="font-size:9px;color:#8899aa;letter-spacing:2px;padding:10px 20px 4px;">NAVIGATION</div>
-<a href="dashboard.html" class="nav-item active"><span class="nav-icon">&#9889;</span> Dashboard</a>
-<a href="threats.html" class="nav-item"><span class="nav-icon">&#9760;</span> Threats</a>
-<a href="incidents.html" class="nav-item"><span class="nav-icon">&#9888;</span> Incidents <span class="badge-count" id="inc-badge">0</span></a>
-<a href="vulnerabilities.html" class="nav-item"><span class="nav-icon">&#9673;</span> Vulnerabilities</a>
-<a href="patches.html" class="nav-item"><span class="nav-icon">&#10004;</span> Patches</a>
-<a href="auditlogs.html" class="nav-item"><span class="nav-icon">&#9998;</span> Audit Logs</a>
-<a href="systems.html" class="nav-item"><span class="nav-icon">&#128187;</span> Systems</a>
-<a href="analyst.html" class="nav-item"><span class="nav-icon">&#128100;</span> Analysts</a>
-<a href="users.html" class="nav-item"><span class="nav-icon">&#128272;</span> Users</a>
-<div style="margin-top:auto;">
-<div style="padding:10px 20px;border-top:1px solid #1a3a5c;">
-<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-<div style="width:32px;height:32px;border-radius:50%;background:rgba(0,212,255,0.15);border:1px solid #00d4ff;display:flex;align-items:center;justify-content:center;color:#00d4ff;font-size:11px;font-weight:bold;flex-shrink:0;" id="uavatar">AD</div>
-<div>
-<div style="color:#e0e6f0;font-size:11px;" id="uname">admin</div>
-<div style="color:#8899aa;font-size:9px;" id="roleBadge">Administrator</div>
-</div>
-</div>
-<button onclick="logout()" style="width:100%;padding:9px;background:rgba(255,62,108,0.1);border:1px solid #ff3e6c;color:#ff3e6c;cursor:pointer;font-family:'Courier New',monospace;font-size:11px;letter-spacing:2px;border-radius:4px;transition:all 0.2s;display:flex;align-items:center;justify-content:center;gap:8px;" onmouseover="this.style.background='#ff3e6c';this.style.color='#0a0e1a';" onmouseout="this.style.background='rgba(255,62,108,0.1)';this.style.color='#ff3e6c';">
-&#9211; LOGOUT
-</button>
-</div>
-</div>
-</nav>
+    <div class="soc-search">
+      <label for="globalSearch">Search CTMS</label>
+      <input id="globalSearch" type="search" placeholder="Find threats, incidents, systems, or analysts" autocomplete="off">
+    </div>
+    <section id="globalResults" class="soc-panel soc-search-results" style="display:none" aria-label="Search results">
+      <header class="soc-panel-heading"><h2>Search results</h2><button type="button" class="soc-button" onclick="clearSearch()">Clear</button></header>
+      <div id="globalResultsBody" aria-live="polite"></div>
+    </section>
 
-<div class="main">
-<div class="ticker-wrap">
-<div class="ticker">
-<span class="ticker-item red">🔴 CRITICAL: SQL INJECTION on Web Server Alpha (192.168.1.10)</span>
-<span class="ticker-item red">🔴 CRITICAL: Ransomware X — Database Server encrypted</span>
-<span class="ticker-item yellow">⚠ HIGH: Phishing Email targeting analyst accounts</span>
-<span class="ticker-item cyan">● SSH Brute Force on Dev Workstation (192.168.1.30)</span>
-<span class="ticker-item yellow">⚠ HIGH: Weak RDP password policy on Database Server</span>
-<span class="ticker-item red">🔴 CRITICAL: CVE-2023-4863 unpatched on Dev Workstation</span>
-<span class="ticker-item cyan">● Patch applied: OpenSSL 3.0 Upgrade on Web Server Alpha</span>
-<span class="ticker-item red">🔴 CRITICAL: SQL INJECTION on Web Server Alpha (192.168.1.10)</span>
-<span class="ticker-item red">🔴 CRITICAL: Ransomware X — Database Server encrypted</span>
-<span class="ticker-item yellow">⚠ HIGH: Phishing Email targeting analyst accounts</span>
-<span class="ticker-item cyan">● SSH Brute Force on Dev Workstation (192.168.1.30)</span>
-<span class="ticker-item yellow">⚠ HIGH: Weak RDP password policy on Database Server</span>
-<span class="ticker-item red">🔴 CRITICAL: CVE-2023-4863 unpatched on Dev Workstation</span>
-<span class="ticker-item cyan">● Patch applied: OpenSSL 3.0 Upgrade on Web Server Alpha</span>
-</div>
-</div>
-
-<div class="top-bar">
-<div style="display:flex;align-items:center;gap:12px;">
-<div class="threat-high"><span class="blink">●</span> THREAT LEVEL: HIGH</div>
-<div class="global-search" style="margin-left:12px">
-  <input type="text" id="globalSearch" placeholder="Search all data..." oninput="globalSearch(this.value)"/>
-</div>
-<div style="font-size:10px;color:#8899aa;">
-Auto-refresh in <span id="countdown">30</span>s
-</div>
-</div>
-<div>
-<div class="clock-time" id="clock-time">00:00:00</div>
-<div class="clock-date" id="clock-date"></div>
-<div class="clock-tz">PKT — UTC+5</div>
-</div>
-<div style="font-size:10px;color:#8899aa;text-align:right;">
-UET PESHAWAR<br>
-<span style="color:#00d4ff;">CYBERSEC SOC</span>
-</div>
-</div>
-
-<div style="padding:16px;">
-<div class="stats-grid" style="margin-bottom:16px;">
-<div class="stat-card red">
-<div class="stat-icon">!</div>
-<div class="stat-value" id="s1">--</div>
-<div class="stat-label">OPEN INCIDENTS</div>
-<div class="trend trend-up">▲ ACTIVE</div>
-</div>
-<div class="stat-card">
-<div class="stat-icon">☠</div>
-<div class="stat-value" id="s2">--</div>
-<div class="stat-label">CRITICAL THREATS</div>
-<div class="trend trend-down">● MONITOR</div>
-</div>
-<div class="stat-card green">
-<div class="stat-icon">✓</div>
-<div class="stat-value" id="s3">--</div>
-<div class="stat-label">RESOLVED</div>
-<div class="trend trend-up">▲ GOOD</div>
-</div>
-<div class="stat-card purple">
-<div class="stat-icon">V</div>
-<div class="stat-value" id="s4">--</div>
-<div class="stat-label">VULNERABILITIES</div>
-<div class="trend trend-down">▼ PATCH NOW</div>
-</div>
-<div class="stat-card">
-<div class="stat-icon">P</div>
-<div class="stat-value" id="s5">--</div>
-<div class="stat-label">PATCHES APPLIED</div>
-<div class="trend trend-up">▲ SECURE</div>
-</div>
-</div>
-
-<div id="globalResults" style="display:none;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:16px;">
-  <div style="color:var(--cyan);font-size:11px;letter-spacing:2px;margin-bottom:12px;display:flex;justify-content:space-between">
-    SEARCH RESULTS <button onclick="clearSearch()" class="btn btn-sm">✕ CLEAR</button>
-  </div>
-  <div id="globalResultsBody"></div>
-</div>
-
-<div class="charts-row">
-<div class="chart-card">
-<div class="chart-title">WEEKLY THREAT ACTIVITY <span class="live-badge">● LIVE</span></div>
-<canvas id="lineChart" height="110"></canvas>
-</div>
-<div class="chart-card">
-<div class="chart-title">THREAT DISTRIBUTION</div>
-<canvas id="donutChart" height="140"></canvas>
-<div class="legend" id="donutLegend"></div>
-</div>
-</div>
-
-<div class="bottom-row">
-<div class="chart-card">
-<div class="chart-title">RECENT INCIDENTS <span style="font-size:9px;color:#8899aa;" id="last-updated"></span></div>
-<table class="cyber-table">
-<thead><tr><th>ID</th><th>THREAT</th><th>SYSTEM</th><th>STATUS</th><th>DATE</th></tr></thead>
-<tbody id="tbody"></tbody>
-</table>
-</div>
-<div class="chart-card">
-<div class="chart-title">SEVERITY BREAKDOWN</div>
-<canvas id="severityDonut" height="130"></canvas>
-<div style="margin-top:10px;" id="severityBars"></div>
-</div>
-</div>
-</div>
-</div>
-
-<div class="toast" id="toast"></div>
-<script src="js/app.js"></script>
+    <div class="atlas-workspace">
+      <aside class="atlas-risk" aria-labelledby="atlas-risk-title">
+        <h2 id="atlas-risk-title">Risk summary</h2>
+        <dl class="atlas-metrics">
+          <div><dt>Open incidents</dt><dd id="s1">—</dd></div>
+          <div><dt>Critical threats</dt><dd id="s2">—</dd></div>
+          <div><dt>Resolved incidents</dt><dd id="s3">—</dd></div>
+          <div><dt>Vulnerabilities</dt><dd id="s4">—</dd></div>
+          <div><dt>Patches recorded</dt><dd id="s5">—</dd></div>
+        </dl>
+        <h3>Incidents logged</h3><p class="atlas-muted">Last 7 days, UTC</p>
+        <div class="soc-line-chart"><div id="lineChart" class="soc-chart" role="img" aria-label="Incident volume by day"></div><p id="activity-fallback" class="soc-chart-fallback" hidden></p></div>
+      </aside>
+      <section class="atlas-map" aria-labelledby="atlas-map-title">
+        <div class="atlas-map-heading">
+          <div><h2 id="atlas-map-title">Exposure by severity</h2><p id="atlas-source">Threat inventory grouped by type</p></div>
+          <label class="atlas-view-label" for="atlas-view">Dataset
+            <select id="atlas-view"><option value="threats">Threat inventory</option><option value="incidents">Incidents by system</option></select>
+          </label>
+        </div>
+        <div class="atlas-intensity" aria-label="Higher intensity represents more records">
+          <span>Fewer</span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>More</span>
+        </div>
+        <div class="atlas-scroll" tabindex="0" role="region" aria-label="Exposure heatmap">
+          <table class="atlas-matrix" id="atlas-matrix" aria-describedby="atlas-source"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+        </div>
+        <p id="threat-empty" class="soc-chart-empty">Waiting for records</p>
+        <div class="atlas-insight" id="atlas-insight" aria-live="polite" hidden></div>
+      </section>
+      <section class="atlas-live" aria-labelledby="atlas-live-title">
+        <div class="atlas-live-header"><h2 id="atlas-live-title">Live activity</h2><span id="activity-connection" class="soc-activity-status">Connecting</span></div>
+        <p class="atlas-muted">Recent incident records and session updates</p>
+        <ol id="activity-list" class="soc-timeline" aria-live="polite"><li>Waiting for incident records</li></ol>
+      </section>
+    </div>
+    <section class="atlas-recent" aria-labelledby="atlas-recent-title">
+      <header class="soc-panel-heading"><div><h2 id="atlas-recent-title">Recent incidents</h2><p>Latest recorded incidents</p></div><a class="soc-text-link" href="incidents.html">Open incident queue →</a></header>
+      <div class="soc-table-scroll" tabindex="0" role="region" aria-label="Recent incidents table">
+        <table class="cyber-table soc-recent-table">
+          <thead><tr><th scope="col">ID</th><th scope="col">Threat</th><th scope="col">System</th><th scope="col">Status</th><th scope="col">Date</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="vendor/soc-vendor.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/soc-shell.js"></script>
 <script>
-if(!localStorage.getItem("cy_user")){window.location.href="index.html";}
-const user=JSON.parse(localStorage.getItem("cy_user")||"{}");
-if(user.username){
-  document.getElementById("uname").textContent=user.username;
-  document.getElementById("uavatar").textContent=user.username.substring(0,2).toUpperCase();
-}
-function updateClock(){
-  const now=new Date();
-  document.getElementById("clock-time").textContent=now.toLocaleTimeString("en-US",{hour12:false});
-  document.getElementById("clock-date").textContent=now.toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
-}
-setInterval(updateClock,1000); updateClock();
-let uptimeSec=0;
-setInterval(()=>{
-  uptimeSec++;
-  const h=Math.floor(uptimeSec/3600).toString().padStart(2,"0");
-  const m=Math.floor((uptimeSec%3600)/60).toString().padStart(2,"0");
-  const s=(uptimeSec%60).toString().padStart(2,"0");
-  document.getElementById("uptime").textContent=h+":"+m+":"+s;
-},1000);
-let cdVal=30;
-setInterval(()=>{ cdVal--; document.getElementById("countdown").textContent=cdVal; if(cdVal<=0){cdVal=30;load();} },1000);
-function animateCounter(id,target){
-  let cur=0; const step=Math.ceil(target/20)||1;
-  const iv=setInterval(()=>{ cur+=step; if(cur>=target){cur=target;clearInterval(iv);} document.getElementById(id).textContent=cur; },50);
-}
-const colors=["#ff3e6c","#00d4ff","#00ff88","#ffd700","#7b5ea7","#ff8c00"];
-let lc=null,dc=null,sc=null;
-
+let lineChart;
+let dashboardLoading = false;
+let searchRequest = 0;
+let recentActivity = [];
+const liveActivity = [];
 const severityBadges = new Map([
   ["Critical", "badge badge-critical"], ["High", "badge badge-high"],
   ["Medium", "badge badge-medium"], ["Low", "badge badge-low"]
@@ -268,50 +123,247 @@ function renderRecentIncidents(incidents) {
     );
     return row;
   });
+  if (!rows.length) {
+    const row = dashboardElement("tr");
+    const cell = dashboardElement("td", "No incidents recorded");
+    cell.colSpan = 5;
+    row.append(cell);
+    rows.push(row);
+  }
   document.getElementById("tbody").replaceChildren(...rows);
 }
 
-function renderThreatLegend(labels, counts) {
-  const items = document.createDocumentFragment();
-  labels.forEach((label, index) => {
-    const item = dashboardElement("div", null, "legend-item");
-    const left = dashboardElement("div", null, "legend-left");
-    const dot = dashboardElement("div", null, "legend-dot");
-    dot.style.background = colors[index] ?? "";
-    left.append(dot, dashboardElement("span", label));
-    item.append(left, dashboardElement("div", counts[index], "legend-count"));
-    items.append(item);
-  });
-  document.getElementById("donutLegend").replaceChildren(items);
+async function dashboardData(endpoint) {
+  const response = await authFetch(API + endpoint);
+  if (response.ok === false) throw new Error("Unable to load " + endpoint);
+  return response.json();
 }
 
-async function load(){
-  try{
-    document.getElementById("last-updated").textContent="Updated: "+new Date().toLocaleTimeString();
-    const d=await authFetch("http://localhost:3000/api/dashboard").then(r=>r.json());
-    animateCounter("s1",d.open_incidents||0); animateCounter("s2",d.critical_threats||0);
-    animateCounter("s3",d.resolved||0); animateCounter("s4",d.total_vulns||0); animateCounter("s5",d.total_patches||0);
-    document.getElementById("inc-badge").textContent=d.open_incidents||0;
-    renderRecentIncidents(d.recent || []);
-    const threats=await authFetch("http://localhost:3000/api/threats").then(r=>r.json());
-    const types=Object.create(null);
-    threats.forEach(t=>{types[t.threat_type]=(types[t.threat_type]||0)+1;});
-    const tLabels=Object.keys(types); const tData=Object.values(types);
-    if(dc)dc.destroy();
-    dc=new Chart(document.getElementById("donutChart"),{type:"doughnut",data:{labels:tLabels,datasets:[{data:tData,backgroundColor:colors,borderWidth:0}]},options:{plugins:{legend:{display:false}},cutout:"72%",animation:{animateRotate:true,duration:1000}}});
-    renderThreatLegend(tLabels, tData);
-    const sev={Critical:0,High:0,Medium:0,Low:0};
-    threats.forEach(t=>{if(Object.hasOwn(sev,t.severity_level))sev[t.severity_level]++;});
-    const sc2={Critical:"#ff3e6c",High:"#ff8c00",Medium:"#00d4ff",Low:"#00ff88"};
-    const maxS=Math.max(...Object.values(sev))||1;
-    if(sc)sc.destroy();
-    sc=new Chart(document.getElementById("severityDonut"),{type:"doughnut",data:{labels:Object.keys(sev),datasets:[{data:Object.values(sev),backgroundColor:Object.values(sc2),borderWidth:0}]},options:{plugins:{legend:{display:false}},cutout:"70%",animation:{animateRotate:true,duration:1000}}});
-    document.getElementById("severityBars").innerHTML=Object.entries(sev).map(([k,v])=>`<div class="sev-item"><div class="sev-label">${k}</div><div class="sev-bar-wrap"><div class="sev-bar" style="width:${(v/maxS)*100}%;background:${sc2[k]}"></div></div><div class="sev-count">${v}</div></div>`).join("");
-    if(lc)lc.destroy();
-    lc=new Chart(document.getElementById("lineChart"),{type:"line",data:{labels:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],datasets:[{label:"Threats",data:[2,3,5,4,6,5,threats.length],borderColor:"#00d4ff",backgroundColor:"rgba(0,212,255,0.08)",tension:0.4,fill:true,pointRadius:3,pointBackgroundColor:"#00d4ff"},{label:"Incidents",data:[1,2,2,3,3,4,d.open_incidents||0],borderColor:"#ff3e6c",backgroundColor:"rgba(255,62,108,0.08)",tension:0.4,fill:true,pointRadius:3,pointBackgroundColor:"#ff3e6c"}]},options:{animation:{duration:1000},plugins:{legend:{labels:{color:"#8899aa",font:{size:10},boxWidth:10}}},scales:{x:{ticks:{color:"#8899aa",font:{size:10}},grid:{color:"rgba(26,58,92,0.4)"}},y:{ticks:{color:"#8899aa",font:{size:10}},grid:{color:"rgba(26,58,92,0.4)"}}}}});
-  }catch(err){console.error("Load error:",err);}
+function incidentActivity(incidents, now = new Date()) {
+  const days = new Map();
+  const date = new Date(now);
+  date.setUTCDate(date.getUTCDate() - 6);
+  for (let offset = 0; offset < 7; offset++) {
+    days.set(date.toISOString().slice(0, 10), 0);
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  for (const { incident_date } of incidents) {
+    const parsed = incident_date ? new Date(incident_date) : null;
+    if (!parsed || !Number.isFinite(parsed.valueOf())) continue;
+    const day = parsed.toISOString().slice(0, 10);
+    if (days.has(day)) days.set(day, days.get(day) + 1);
+  }
+  return { labels: [...days.keys()].map(day => day.slice(5)), counts: [...days.values()] };
 }
-load();
+
+let atlasData;
+let atlasSelection;
+const atlasSeverities = ["Critical", "High", "Medium", "Low", "Unclassified"];
+
+function atlasGroups(records, field) {
+  const groups = new Map();
+  for (const record of records) {
+    const name = typeof record[field] === "string" && record[field] ? record[field] : "Unclassified";
+    const severity = atlasSeverities.includes(record.severity_level) ? record.severity_level : "Unclassified";
+    if (!groups.has(name)) groups.set(name, new Map());
+    const cells = groups.get(name);
+    if (!cells.has(severity)) cells.set(severity, []);
+    cells.get(severity).push(record);
+  }
+  return groups;
+}
+
+function atlasHeader(text, scope) {
+  const cell = dashboardElement("th", text);
+  cell.scope = scope;
+  return cell;
+}
+
+function showAtlasSelection() {
+  const insight = document.getElementById("atlas-insight");
+  const selected = atlasSelection;
+  insight.hidden = !selected;
+  document.querySelectorAll("[data-atlas-cell]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button === selected?.button));
+  });
+  if (!selected) return;
+  const { group, severity, records, incidents } = selected;
+  const heading = dashboardElement("strong", group + " / " + severity);
+  const metric = dashboardElement("span", records.length + (records.length === 1 ? " record" : " records"));
+  const list = document.createElement("ul");
+  for (const record of records.slice(0, 5)) {
+    const item = document.createElement("li");
+    if (incidents && Number.isSafeInteger(record.incident_id) && record.incident_id > 0) {
+      const link = dashboardElement("a", record.threat_name || "Incident #" + record.incident_id);
+      link.href = "incidents.html?incident=" + record.incident_id;
+      item.append(link);
+    } else {
+      item.textContent = record.threat_name || "Unnamed threat";
+    }
+    list.append(item);
+  }
+  const destination = dashboardElement("a", incidents ? "Open incident queue →" : "Open threats →", "soc-text-link");
+  destination.href = incidents ? "incidents.html" : "threats.html";
+  insight.replaceChildren(heading, metric, list, destination);
+}
+
+function renderAtlas() {
+  if (!atlasData) return;
+  const mode = document.getElementById("atlas-view").value;
+  const incidents = mode === "incidents";
+  const matrix = document.getElementById("atlas-matrix");
+  const groups = atlasGroups(atlasData[mode], incidents ? "system_name" : "threat_type");
+  const saved = atlasSelection;
+  const focused = document.activeElement === saved?.button;
+  atlasSelection = undefined;
+  document.getElementById("atlas-source").textContent = incidents ? "Incident register grouped by system" : "Threat inventory grouped by type";
+  const count = (cells, severity) => cells.get(severity)?.length || 0;
+  const severities = atlasSeverities.filter(severity => severity !== "Unclassified" ||
+    [...groups.values()].some(cells => count(cells, severity)));
+  let max = 1;
+  for (const cells of groups.values()) {
+    for (const severity of severities) max = Math.max(max, count(cells, severity));
+  }
+  const header = document.createElement("tr");
+  header.append(atlasHeader(incidents ? "System" : "Threat type", "col"),
+    ...severities.map(severity => atlasHeader(severity, "col")), atlasHeader("Total", "col"));
+  matrix.tHead.replaceChildren(header);
+  const totals = new Map(severities.map(severity => [severity, 0]));
+  const rows = [];
+  for (const [group, cells] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    const row = document.createElement("tr");
+    row.append(atlasHeader(group, "row"));
+    let total = 0;
+    for (const severity of severities) {
+      const records = cells.get(severity) || [];
+      const value = records.length;
+      totals.set(severity, totals.get(severity) + value);
+      total += value;
+      const cell = document.createElement("td");
+      const button = dashboardElement("button", value, "atlas-cell");
+      button.type = "button";
+      button.dataset.atlasCell = "";
+      button.dataset.level = value ? Math.ceil(value / max * 4) : 0;
+      button.title = group + " · " + severity + " · " + value;
+      button.setAttribute("aria-label", group + ", " + severity + ", " + value + (value === 1 ? " record" : " records"));
+      const selection = { group, severity, records, incidents, button };
+      if (saved?.group === group && saved.severity === severity && saved.incidents === incidents) atlasSelection = selection;
+      button.addEventListener("click", () => {
+        atlasSelection = atlasSelection?.button === button ? undefined : selection;
+        showAtlasSelection();
+      });
+      cell.append(button);
+      row.append(cell);
+    }
+    row.append(dashboardElement("td", total, "atlas-total"));
+    rows.push(row);
+  }
+  matrix.tBodies[0].replaceChildren(...rows);
+  const footer = document.createElement("tr");
+  footer.append(atlasHeader("Total records", "row"),
+    ...severities.map(severity => dashboardElement("td", totals.get(severity))),
+    dashboardElement("td", atlasData[mode].length));
+  matrix.tFoot.replaceChildren(footer);
+  const empty = document.getElementById("threat-empty");
+  empty.textContent = incidents ? "No incident records" : "No threat records";
+  empty.hidden = groups.size > 0;
+  matrix.hidden = !groups.size;
+  showAtlasSelection();
+  if (focused) atlasSelection?.button.focus();
+}
+
+function updateDashboardCharts(incidents, threats) {
+  atlasData = { incidents, threats };
+  renderAtlas();
+  const activity = incidentActivity(incidents);
+  const canvas = document.getElementById("lineChart");
+  canvas.setAttribute("aria-label", "Incidents logged by day (UTC). " +
+    activity.labels.map((day, index) => day + ": " + activity.counts[index]).join(", "));
+  if (typeof createSocChart !== "function") {
+    canvas.hidden = true;
+    const fallback = document.getElementById("activity-fallback");
+    fallback.textContent = canvas.getAttribute("aria-label");
+    fallback.hidden = false;
+    return;
+  }
+  lineChart?.destroy();
+  const theme = getComputedStyle(document.body);
+  lineChart = createSocChart(canvas, {
+    type: "line",
+    data: { labels: activity.labels, datasets: [{ label: "Incidents", data: activity.counts,
+      borderColor: theme.getPropertyValue("--green").trim(), backgroundColor: "rgba(74,162,146,.13)" }] }
+  });
+}
+
+function renderActivity() {
+  const latestIds = new Set(liveActivity.map(event => event.id));
+  const events = [...liveActivity, ...recentActivity.filter(event => !latestIds.has(event.id))].slice(0, 8);
+  const list = document.getElementById("activity-list");
+  list.replaceChildren(...events.map(event => {
+    const row = dashboardElement("li");
+    const details = dashboardElement("div");
+    details.append(dashboardElement("strong", event.title), dashboardElement("p", event.detail));
+    const date = new Date(event.at ?? NaN);
+    const time = dashboardElement("time", Number.isFinite(date.valueOf()) ? date.toLocaleString() : "Time unavailable");
+    if (Number.isFinite(date.valueOf())) time.dateTime = date.toISOString();
+    row.append(details, time);
+    return row;
+  }));
+  if (!events.length) list.append(dashboardElement("li", "No incident activity recorded"));
+}
+
+document.addEventListener("ctms:incident-activity", ({ detail: { event, data } }) => {
+  if (!data || typeof data !== "object") return;
+  liveActivity.unshift({
+    id: String(data.id ?? ""), title: (event === "new_incident" ? "Incident logged" : "Incident updated") + (data.id ? " #" + data.id : ""),
+    detail: [data.threat, data.system, data.status].filter(value => typeof value === "string" && value).join(" · "),
+    at: Date.now()
+  });
+  liveActivity.length = Math.min(liveActivity.length, 8);
+  renderActivity();
+});
+document.addEventListener("ctms:incident-connection", ({ detail }) => {
+  const label = document.getElementById("activity-connection");
+  label.textContent = detail ? "Live" : "Live connection unavailable";
+  label.classList.toggle("soc-live", Boolean(detail));
+});
+
+async function load() {
+  if (dashboardLoading) return;
+  dashboardLoading = true;
+  const refresh = document.getElementById("dashboard-refresh");
+  const updated = document.getElementById("last-updated");
+  refresh.disabled = true;
+  try {
+    const [summary, threats, incidents] = await Promise.all(["dashboard", "threats", "incidents"].map(dashboardData));
+    const keys = ["open_incidents", "critical_threats", "resolved", "total_vulns", "total_patches"];
+    keys.forEach((key, index) => { document.getElementById("s" + (index + 1)).textContent = summary[key] ?? "—"; });
+    renderRecentIncidents(summary.recent || []);
+    updateDashboardCharts(incidents, threats);
+    recentActivity = (summary.recent || []).map(incident => ({
+      id: String(incident.incident_id), title: "Incident #" + incident.incident_id,
+      detail: [incident.threat_name, incident.system_name, incident.status].filter(value => typeof value === "string" && value).join(" · "),
+      at: incident.incident_date
+    }));
+    renderActivity();
+    updated.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    updated.textContent = "Unable to refresh data";
+    if (!atlasData) document.getElementById("threat-empty").textContent = "Unable to load exposure records";
+  } finally {
+    dashboardLoading = false;
+    refresh.disabled = false;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("dashboard-refresh").addEventListener("click", load);
+  document.getElementById("globalSearch").addEventListener("input", event => globalSearch(event.target.value));
+  document.addEventListener("ctms:theme", load);
+  document.getElementById("atlas-view").addEventListener("change", renderAtlas);
+  setInterval(load, 30_000);
+  load();
+});
 
 function appendSearchGroup(results, title, rows, destination, renderContent) {
   if (rows.length === 0) return;
@@ -325,12 +377,14 @@ function appendSearchGroup(results, title, rows, destination, renderContent) {
 }
 
 async function globalSearch(q){
+  const request = ++searchRequest;
   q=q.trim().toLowerCase();
   const box=document.getElementById("globalResults"); const body=document.getElementById("globalResultsBody");
   if(!q){box.style.display="none";return;} box.style.display="block";
   body.innerHTML='<div style="color:var(--subtext);font-size:12px">Searching...</div>';
   try{
-    const[threats,incidents,systems,analysts]=await Promise.all([authFetch(API+"threats").then(r=>r.json()),authFetch(API+"incidents").then(r=>r.json()),authFetch(API+"systems").then(r=>r.json()),authFetch(API+"analysts").then(r=>r.json())]);
+    const [threats, incidents, systems, analysts] = await Promise.all(["threats", "incidents", "systems", "analysts"].map(dashboardData));
+    if (request !== searchRequest) return;
     const match=arr=>arr.filter(x=>Object.values(x).some(v=>String(v||"").toLowerCase().includes(q)));
     const tR=match(threats),iR=match(incidents),sR=match(systems),aR=match(analysts);
     const total=tR.length+iR.length+sR.length+aR.length;
@@ -356,9 +410,9 @@ async function globalSearch(q){
     ]);
     if (total > 9) results.append(dashboardElement("div", `...and ${total - 9} more results.`, "search-summary"));
     body.replaceChildren(results);
-  }catch(e){body.innerHTML='<div style="color:var(--red);font-size:12px">Search error — is the server running?</div>';}
+  }catch(e){if (request === searchRequest) body.textContent = "Search error — is the server running?";}
 }
-function clearSearch(){document.getElementById("globalSearch").value="";document.getElementById("globalResults").style.display="none";}
+function clearSearch(){++searchRequest;document.getElementById("globalSearch").value="";document.getElementById("globalResults").style.display="none";}
 </script>
 
 </body></html>
