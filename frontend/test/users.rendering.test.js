@@ -36,12 +36,15 @@ function setupUsersFixture() {
   window.authFetch = async (url, options) => {
     if (options?.method) {
       fixture.writes.push({ url, method: options.method, body: options.body && JSON.parse(options.body) });
+      if (fixture.rejectPassword && url.endsWith("/password")) {
+        return { ok: false, json: async () => ({ error: "Current password is incorrect" }) };
+      }
       return { ok: true };
     }
     if (url !== "fixture/users") throw new Error("Unexpected fixture request");
     return { json: async () => users };
   };
-  window.showToast = () => {};
+  window.showToast = (message, type) => { fixture.toast = { message, type }; };
   window.showConfirm = (_message, callback) => { fixture.confirmDeletion = callback; };
 }
 
@@ -115,6 +118,19 @@ async function checkUsersFixture() {
   field("confirmPw").value = field("newPw").value;
   await savePassword();
   check(!pwModal.classList.contains("active"), "Password modal did not close after saving");
+
+  action("password").click();
+  field("currentPw").value = "incorrect-fixture-password";
+  field("newPw").value = field("confirmPw").value = "fixture-password";
+  fixture.rejectPassword = true;
+  await savePassword();
+  check(pwModal.classList.contains("active") && fixture.toast.type === "error" &&
+    fixture.toast.message === "Current password is incorrect", "Current-password errors should keep the dialog open");
+  fixture.rejectPassword = false;
+  field("currentPw").value = "fixture-current-password";
+  await savePassword();
+  check(!pwModal.classList.contains("active") && !field("currentPw").value && !field("newPw").value &&
+    !field("confirmPw").value, "Saving should close the dialog and clear all password fields");
   filter("searchBox", "", "input");
 
   action("edit").click();
@@ -130,10 +146,12 @@ async function checkUsersFixture() {
   await save();
 
   action("delete").click();
-  check(typeof fixture.confirmDeletion === "function" && writes.length === 3, "Delete did not wait for confirmation");
+  check(typeof fixture.confirmDeletion === "function" && writes.length === 5, "Delete did not wait for confirmation");
   await fixture.confirmDeletion();
   const expectedWrites = [
     { url: "fixture/users/1/password", method: "PUT", body: { password: "fixture-password" } },
+    { url: "fixture/users/1/password", method: "PUT", body: { password: "fixture-password", currentPassword: "incorrect-fixture-password" } },
+    { url: "fixture/users/1/password", method: "PUT", body: { password: "fixture-password", currentPassword: "fixture-current-password" } },
     { url: "fixture/users/1", method: "PUT", body: { username, email: "fixture@example.test", role: "Admin" } },
     { url: "fixture/users", method: "POST", body: { username: "New user", email: "new@example.test", role: "Viewer", password: "fixture-create-password" } },
     { url: "fixture/users/1", method: "DELETE" },

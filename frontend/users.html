@@ -91,8 +91,9 @@ System Active
 <div class="modal-title">CHANGE PASSWORD</div>
 <input type="hidden" id="pwUserId"/>
 <div style="font-size:12px;color:var(--subtext);margin-bottom:16px;" id="pwUsername"></div>
-<div class="form-group"><label>NEW PASSWORD</label><input type="password" id="newPw" placeholder="Enter new password"/></div>
-<div class="form-group"><label>CONFIRM PASSWORD</label><input type="password" id="confirmPw" placeholder="Confirm new password"/></div>
+<div class="form-group"><label for="currentPw">CURRENT PASSWORD (REQUIRED FOR YOUR OWN ACCOUNT)</label><input type="password" id="currentPw" autocomplete="current-password"/></div>
+<div class="form-group"><label for="newPw">NEW PASSWORD</label><input type="password" id="newPw" placeholder="Enter new password" autocomplete="new-password"/></div>
+<div class="form-group"><label for="confirmPw">CONFIRM PASSWORD</label><input type="password" id="confirmPw" placeholder="Confirm new password" autocomplete="new-password"/></div>
 <div style="display:flex;gap:10px;justify-content:flex-end">
 <button class="btn btn-red" onclick="closePwModal()">CANCEL</button>
 <button class="btn btn-green" onclick="savePassword()">CHANGE</button>
@@ -222,22 +223,34 @@ async function save(){
 function openPwModal(id,uname){
   document.getElementById("pwUserId").value=id;
   document.getElementById("pwUsername").textContent="Changing password for: "+(typeof uname === "string" ? uname : "");
+  document.getElementById("currentPw").value="";
   document.getElementById("newPw").value="";
   document.getElementById("confirmPw").value="";
   document.getElementById("pwModal").classList.add("active");
 }
 async function savePassword(){
   const id=document.getElementById("pwUserId").value;
+  const currentPw=document.getElementById("currentPw");
   const np=document.getElementById("newPw").value;
   const cp=document.getElementById("confirmPw").value;
   if(!np){showToast("Password cannot be empty","error");return;}
   if(np!==cp){showToast("Passwords do not match","error");return;}
-  await authFetch(API+"users/"+id+"/password",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:np})});
+  const body={password:np};
+  if(currentPw.value) body.currentPassword=currentPw.value;
+  const response=await authFetch(API+"users/"+id+"/password",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(!response.ok){
+    const detail=await response.json().catch(()=>({}));
+    showToast(detail.error || "Unable to change password","error");
+    return;
+  }
   closePwModal();showToast("Password changed successfully");
 }
 function del(id){ showConfirm("Delete this user? They will lose all access.",async()=>{ await authFetch(API+"users/"+id,{method:"DELETE"}); load();showToast("User deleted","error"); }); }
 function closeModal(){document.getElementById("modal").classList.remove("active");}
-function closePwModal(){document.getElementById("pwModal").classList.remove("active");}
+function closePwModal(){
+  for(const id of ["currentPw","newPw","confirmPw"]) document.getElementById(id).value="";
+  document.getElementById("pwModal").classList.remove("active");
+}
 load();
 </script>
 

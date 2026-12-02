@@ -92,9 +92,13 @@ test("password changes on disposable MySQL", {
   const oldHash = await bcrypt.hash(oldSecret, 4);
   const store = createSessionStore(pool);
   let failAt;
+  let beforeCheckout;
   const database = {
     execute: pool.execute.bind(pool),
     async getConnection() {
+      const pause = beforeCheckout;
+      beforeCheckout = undefined;
+      await pause?.();
       const connection = await pool.getConnection();
       const execute = connection.execute.bind(connection);
       connection.execute = async (sql, values) => {
@@ -146,7 +150,8 @@ test("password changes on disposable MySQL", {
       [username, role, oldHash]);
     return result.insertId;
   }
-  const change = (id, token) => request(`/users/${id}/password`, "PUT", { password: newSecret }, token);
+  const change = (id, token, currentPassword, password = newSecret) =>
+    request(`/users/${id}/password`, "PUT", { password, currentPassword }, token);
   const access = async token => (await request("/protected", "GET", undefined, token)).status;
   const auditFor = async id => (await pool.execute(
     "SELECT action, table_name, record_id, description, performed_by FROM auditlogs WHERE record_id = ?", [id]
@@ -175,14 +180,69 @@ test("password changes on disposable MySQL", {
     }]);
   });
 
-  await t.test("a non-admin can change their own password but cannot change someone else's", async () => {
+  await t.test("self-service requires the correct current password and rejects changes to other users", async () => {
     const id = await createUser("fixture-self");
     const token = await tokenFor("fixture-self");
-    assert.equal((await change(adminId, token)).status, 403);
+    const second = await tokenFor("fixture-self");
+    assert.equal((await change(adminId, token, oldSecret)).status, 403);
     assert.deepEqual(await auditFor(adminId), []);
-    assert.equal((await change(id, token)).status, 200);
+    for (const supplied of [undefined, "", [oldSecret]]) {
+      const response = await change(id, token, supplied);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: "Current password is required" });
+    }
+    const wrong = await change(id, token, "incorrect-fixture-password");
+    assert.equal(wrong.status, 400);
+    assert.deepEqual(await wrong.json(), { error: "Current password is incorrect" });
+    const [[user]] = await pool.execute("SELECT password FROM users WHERE user_id = ?", [id]);
+    assert.equal(user.password, oldHash);
+    assert.deepEqual(await auditFor(id), []);
+    assert.deepEqual(await Promise.all([access(token), access(second)]), [204, 204]);
+
+    assert.equal((await change(id, token, oldSecret)).status, 200);
+    assert.deepEqual(await Promise.all([access(token), access(second)]), [401, 401]);
+    assert.equal((await login("fixture-self", oldSecret)).status, 401);
+    assert.equal(await access(await tokenFor("fixture-self", newSecret)), 204);
+    assert.deepEqual(await auditFor(id), [{
+      action: "UPDATE", table_name: "Users", record_id: id, description: "Password changed", performed_by: id,
+    }]);
+  });
+
+  await t.test("admins changing their own password also must verify it", async () => {
+    const id = await createUser("fixture-self-admin", "Admin");
+    const token = await tokenFor("fixture-self-admin");
+    assert.equal((await change(id, token)).status, 400);
+    assert.equal((await change(`0${id}`, token)).status, 400);
+    assert.equal(await access(token), 204);
+    assert.deepEqual(await auditFor(id), []);
+    assert.equal((await change(id, token, oldSecret)).status, 200);
     assert.equal(await access(token), 401);
-    assert.equal((await auditFor(id))[0].performed_by, id);
+  });
+
+  await t.test("a concurrent admin reset invalidates an already verified password snapshot", async () => {
+    const id = await createUser("fixture-concurrent");
+    const token = await tokenFor("fixture-concurrent");
+    const verified = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    beforeCheckout = () => {
+      verified.resolve();
+      return resume.promise;
+    };
+    const selfChange = change(id, token, oldSecret, randomBytes(24).toString("hex"));
+    try {
+      await Promise.race([
+        verified.promise,
+        selfChange.then(() => assert.fail("Self-service change completed before checkout")),
+      ]);
+      assert.equal((await change(id, adminToken)).status, 200);
+    } finally {
+      beforeCheckout = undefined;
+      resume.resolve();
+    }
+    assert.equal((await selfChange).status, 409);
+    assert.equal(await access(token), 401);
+    assert.equal(await access(await tokenFor("fixture-concurrent", newSecret)), 204);
+    assert.deepEqual((await auditFor(id)).map(row => row.performed_by), [adminId]);
   });
 
   await t.test("a missing target returns 404 without an audit entry", async () => {
@@ -191,24 +251,26 @@ test("password changes on disposable MySQL", {
     assert.deepEqual(await auditFor(missingId), []);
   });
 
-  for (const [label, statement] of [["session delete", "DELETE FROM user_sessions"], ["audit insert", "INSERT INTO auditlogs"]]) {
-    await t.test(`a failed ${label} rolls back the password and preserves all sessions`, async () => {
-      const username = `fixture-${label.replace(" ", "-")}`;
-      const id = await createUser(username);
-      const first = await tokenFor(username);
-      const second = await tokenFor(username);
-      failAt = statement;
-      try {
-        const response = await change(id, adminToken);
-        assert.equal(response.status, 500);
-        assert.deepEqual(await response.json(), { error: "Unable to change password" });
-      } finally {
-        failAt = undefined;
-      }
-      const [[user]] = await pool.execute("SELECT password FROM users WHERE user_id = ?", [id]);
-      assert.equal(user.password, oldHash);
-      assert.deepEqual(await Promise.all([access(first), access(second)]), [204, 204]);
-      assert.deepEqual(await auditFor(id), []);
-    });
+  for (const [flow, self] of [["admin reset", false], ["self-service", true]]) {
+    for (const [label, statement] of [["session delete", "DELETE FROM user_sessions"], ["audit insert", "INSERT INTO auditlogs"]]) {
+      await t.test(`${flow} rolls back the password and preserves all sessions when ${label} fails`, async () => {
+        const username = `fixture-${flow.replace(" ", "-")}-${label.replace(" ", "-")}`;
+        const id = await createUser(username);
+        const first = await tokenFor(username);
+        const second = await tokenFor(username);
+        failAt = statement;
+        try {
+          const response = await change(id, self ? first : adminToken, self ? oldSecret : undefined);
+          assert.equal(response.status, 500);
+          assert.deepEqual(await response.json(), { error: "Unable to change password" });
+        } finally {
+          failAt = undefined;
+        }
+        const [[user]] = await pool.execute("SELECT password FROM users WHERE user_id = ?", [id]);
+        assert.equal(user.password, oldHash);
+        assert.deepEqual(await Promise.all([access(first), access(second)]), [204, 204]);
+        assert.deepEqual(await auditFor(id), []);
+      });
+    }
   }
 });
