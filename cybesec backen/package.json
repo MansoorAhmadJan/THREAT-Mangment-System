@@ -19,8 +19,8 @@
     "express-rate-limit": "^7.1.5",
     "express-validator": "^7.3.2",
     "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.6.5",
-    "nodemailer": "^6.9.7",
+    "mysql2": "~3.23.1",
+    "nodemailer": "^10.6.3",
     "socket.io": "^4.7.2"
   }
 }
