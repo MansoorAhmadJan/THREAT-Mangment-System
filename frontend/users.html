@@ -64,6 +64,7 @@ System Active
   <th data-col="username" onclick="window._table?.sortBy('username')">USERNAME <span class="sort-icon">⇅</span></th>
   <th data-col="email" onclick="window._table?.sortBy('email')">EMAIL <span class="sort-icon">⇅</span></th>
   <th data-col="role" onclick="window._table?.sortBy('role')">ROLE <span class="sort-icon">⇅</span></th>
+  <th data-col="status" onclick="window._table?.sortBy('status')">STATUS <span class="sort-icon">⇅</span></th>
   <th data-col="created_at" onclick="window._table?.sortBy('created_at')">CREATED <span class="sort-icon">⇅</span></th>
   <th>ACTION</th>
 </tr></thead>
@@ -106,7 +107,7 @@ System Active
     <div class="confirm-msg" id="confirmMsg">Are you sure?</div>
     <div class="confirm-btns">
       <button class="btn btn-red" onclick="confirmNo()">CANCEL</button>
-      <button class="btn" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
+      <button class="btn" id="userConfirmAction" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
     </div>
   </div>
 </div>
@@ -140,11 +141,12 @@ window._table = new CyberTable({
   tbodyId:"tbody", searchId:"searchBox",
   filterSelects:[{id:"roleFilter",col:"role"}],
   countId:"recordCount", paginationId:"pagination",
-  columns:[{key:"user_id",label:"ID"},{key:"username",label:"Username"},{key:"email",label:"Email"},{key:"role",label:"Role"},{key:"created_at",label:"Created"}],
+  columns:[{key:"user_id",label:"ID"},{key:"username",label:"Username"},{key:"email",label:"Email"},{key:"role",label:"Role"},{key:"status",label:"Status"},{key:"created_at",label:"Created"}],
   renderRow: u => {
     const username = typeof u.username === "string" ? u.username : "";
     const created = typeof u.created_at === "string" ? u.created_at.substring(0,10) : "";
     const roleClass = roleColors.get(u.role) ?? "badge-low";
+    const isDisabled = u.status === "Disabled";
     const validId = isUserId(u.user_id);
     const rowId = validId ? ` data-user-id="${u.user_id}"` : "";
     const disabled = validId ? "" : " disabled";
@@ -162,10 +164,12 @@ window._table = new CyberTable({
     </td>
     <td style="color:var(--subtext)">${escapeUserText(u.email || "—")}</td>
     <td><span class="badge ${roleClass}">${escapeUserText(u.role || "Viewer")}</span></td>
+    <td><span class="badge ${isDisabled ? "badge-critical" : "badge-low"}">${isDisabled ? "Disabled" : "Active"}</span></td>
     <td style="color:var(--subtext);font-size:12px">${escapeUserText(created)}</td>
     <td style="display:flex;gap:4px;flex-wrap:wrap">
       <button class="btn btn-sm" data-user-action="edit"${disabled}>EDIT</button>
       <button class="btn btn-sm" style="border-color:#ff8c00;color:#ff8c00" data-user-action="password"${disabled}>PWD</button>
+      <button class="btn btn-red btn-sm" data-user-action="disable"${isDisabled ? " disabled" : disabled}>DISABLE</button>
       <button class="btn btn-red btn-sm" data-user-action="delete"${disabled}>DEL</button>
     </td>
     </tr>`;
@@ -183,11 +187,17 @@ document.getElementById("tbody").addEventListener("click", event => {
   switch (button.dataset.userAction) {
     case "edit": openModal(user); break;
     case "password": openPwModal(id, user.username); break;
+    case "disable": if (user.status === "Active") disableUser(id); break;
     case "delete": del(id); break;
   }
 });
 
-async function load(){ const data=await authFetch(API+"users").then(r=>r.json()); window._table.load(data); }
+async function load(){
+  const response=await authFetch(API+"users");
+  if(!response.ok){showToast("Unable to list users","error");return;}
+  const data=await response.json();
+  window._table.load(data.map(user=>({...user,status:user.disabled_at == null?"Active":"Disabled"})));
+}
 function openModal(editData=null){
   document.getElementById("pwGroup").style.display=editData?"none":"block";
   if(editData){
@@ -205,13 +215,20 @@ function openModal(editData=null){
   }
   document.getElementById("modal").classList.add("active");
 }
+async function userWriteSucceeded(response,fallback){
+  if(response.ok) return true;
+  const detail=await response.json().catch(()=>({}));
+  showToast(detail.error || fallback,"error");
+  return false;
+}
 async function save(){
   const editId=document.getElementById("editId").value;
   const body={username:document.getElementById("f1").value,email:document.getElementById("f2").value,role:document.getElementById("f4").value};
   if(!editId) body.password=document.getElementById("f3").value;
   if(!body.username){showToast("Username is required","error");return;}
   if(editId){
-    await authFetch(API+"users/"+editId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const response=await authFetch(API+"users/"+editId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!(await userWriteSucceeded(response,"Unable to update user"))) return;
     showToast("User updated");
   } else {
     if(!body.password){showToast("Password is required","error");return;}
@@ -238,14 +255,27 @@ async function savePassword(){
   const body={password:np};
   if(currentPw.value) body.currentPassword=currentPw.value;
   const response=await authFetch(API+"users/"+id+"/password",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  if(!response.ok){
-    const detail=await response.json().catch(()=>({}));
-    showToast(detail.error || "Unable to change password","error");
-    return;
-  }
+  if(!(await userWriteSucceeded(response,"Unable to change password"))) return;
   closePwModal();showToast("Password changed successfully");
 }
-function del(id){ showConfirm("Delete this user? They will lose all access.",async()=>{ await authFetch(API+"users/"+id,{method:"DELETE"}); load();showToast("User deleted","error"); }); }
+function disableUser(id){
+  document.getElementById("userConfirmAction").textContent="DISABLE";
+  showConfirm("Disable this account? The user will be signed out and blocked from signing in. Their records will be kept.",async()=>{
+    const response=await authFetch(API+"users/"+id+"/disable",{method:"PUT"});
+    if(!(await userWriteSucceeded(response,"Unable to disable user"))) return;
+    showToast("User disabled");
+    await load();
+  },"CONFIRM DISABLE");
+}
+function del(id){
+  document.getElementById("userConfirmAction").textContent="DELETE";
+  showConfirm("Delete this user? They will lose all access.",async()=>{
+    const response=await authFetch(API+"users/"+id,{method:"DELETE"});
+    if(!(await userWriteSucceeded(response,"Unable to delete user"))) return;
+    showToast("User deleted");
+    await load();
+  });
+}
 function closeModal(){document.getElementById("modal").classList.remove("active");}
 function closePwModal(){
   for(const id of ["currentPw","newPw","confirmPw"]) document.getElementById(id).value="";

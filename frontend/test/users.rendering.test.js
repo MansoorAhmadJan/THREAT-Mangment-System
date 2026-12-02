@@ -23,7 +23,7 @@ function setupUsersFixture() {
     { user_id: 1, username, email: "fixture@example.test", role: "Admin", created_at: "2026-11-22T10:00:00Z" },
     { user_id: 2, username: entityName, email, role, created_at: created + " suffix" },
     { user_id: 3, username: null, role: "constructor" },
-    { user_id: 4, username: "Analyst fixture", role: "Analyst" },
+    { user_id: 4, username: "Analyst fixture", role: "Analyst", disabled_at: "2026-11-22T11:00:00Z" },
     ...invalidIds.map(user_id => ({ user_id, username: "Invalid fixture" })),
     ...Array.from({ length: 5 }, (_, index) => ({ user_id: index + 5, username: "User " + (index + 5), role: "Viewer" })),
   ];
@@ -39,13 +39,20 @@ function setupUsersFixture() {
       if (fixture.rejectPassword && url.endsWith("/password")) {
         return { ok: false, json: async () => ({ error: "Current password is incorrect" }) };
       }
+      if (fixture.rejectAdminRemoval) {
+        return { ok: false, json: async () => ({ error: "Cannot remove the last active administrator" }) };
+      }
+      if (url.endsWith("/disable")) {
+        const id = Number(url.split("/").at(-2));
+        users.find(user => user.user_id === id).disabled_at = "2026-11-22T11:00:00Z";
+      }
       return { ok: true };
     }
     if (url !== "fixture/users") throw new Error("Unexpected fixture request");
-    return { json: async () => users };
+    return { ok: true, json: async () => users };
   };
   window.showToast = (message, type) => { fixture.toast = { message, type }; };
-  window.showConfirm = (_message, callback) => { fixture.confirmDeletion = callback; };
+  window.showConfirm = (message, callback, title) => { fixture.confirmation = { message, callback, title }; };
 }
 
 async function checkUsersFixture() {
@@ -62,27 +69,31 @@ async function checkUsersFixture() {
   const pwModal = field("pwModal");
   await new Promise(resolve => setTimeout(resolve, 0));
 
-  check(tbody.rows.length === 15 && tbody.rows[0].cells.length === 6, "User listing did not render");
+  check(tbody.rows.length === 15 && tbody.rows[0].cells.length === 7, "User listing did not render");
   const [first, second, third, fourth] = tbody.rows;
   check(first.querySelector("strong").textContent === username &&
     first.cells[1].querySelector("div > div").textContent.trim() === "<E" &&
-    first.cells[4].textContent === "2026-11-22" &&
+    first.cells[5].textContent === "2026-11-22" &&
     second.querySelector("strong").textContent === entityName &&
     second.cells[2].textContent === email && second.cells[3].textContent === role &&
-    second.cells[4].textContent === created &&
+    second.cells[5].textContent === created &&
     !tbody.querySelector("em, i, [data-users-fixture], [onmouseover], [onclick]"),
   "User data created markup or failed to display literally");
-  check(third.querySelector("strong").textContent === "" && third.cells[2].textContent === "—" && third.cells[4].textContent === "",
+  check(third.querySelector("strong").textContent === "" && third.cells[2].textContent === "—" && third.cells[5].textContent === "",
     "Missing user fields did not render safely");
   const badge = row => row.cells[3].firstElementChild.className;
   check(badge(first) === "badge badge-critical" && badge(fourth) === "badge badge-medium" &&
     badge(tbody.rows[12]) === "badge badge-low" && badge(second) === "badge badge-low" && badge(third) === "badge badge-low",
   "Supported or fallback role badges changed");
   check(tbody.rows[4].cells[0].textContent === invalidIds[0], "Malformed displayed ID did not stay literal");
+  check(first.cells[4].textContent === "Active" && fourth.cells[4].textContent === "Disabled" &&
+    !first.querySelector('[data-user-action="disable"]').disabled &&
+    fourth.querySelector('[data-user-action="disable"]').disabled, "Account status and disable controls did not match");
+  fourth.querySelector('[data-user-action="disable"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
   for (const row of [...tbody.rows].slice(4, 4 + invalidIds.length)) {
     const buttons = [...row.querySelectorAll("button")];
-    check(!row.hasAttribute("data-user-id") && buttons.length === 3 &&
+    check(!row.hasAttribute("data-user-id") && buttons.length === 4 &&
       buttons.every(button => button.disabled && !button.hasAttribute("onclick")), "Invalid ID received an active action");
     for (const button of buttons) {
       button.click();
@@ -90,7 +101,7 @@ async function checkUsersFixture() {
     }
   }
   check(!modal.classList.contains("active") && !pwModal.classList.contains("active") &&
-    !fixture.confirmDeletion && !writes.length, "Disabled actions dispatched");
+    !fixture.confirmation && !writes.length, "Disabled actions dispatched");
 
   const action = kind => tbody.rows[0].querySelector('button[data-user-action="' + kind + '"]');
   document.querySelector("#pagination button:last-of-type").click();
@@ -133,6 +144,13 @@ async function checkUsersFixture() {
     !field("confirmPw").value, "Saving should close the dialog and clear all password fields");
   filter("searchBox", "", "input");
 
+  action("disable").click();
+  check(fixture.confirmation.title === "CONFIRM DISABLE" && fixture.confirmation.message.includes("records will be kept") &&
+    field("userConfirmAction").textContent === "DISABLE" && writes.length === 3, "Disable should wait for confirmation");
+  await fixture.confirmation.callback();
+  check(tbody.rows[0].cells[4].textContent === "Disabled" && action("disable").disabled,
+    "Disabling an account should refresh the displayed status");
+
   action("edit").click();
   check(modal.classList.contains("active") && field("editId").value === "1" && field("f1").value === username &&
     field("f2").value === "fixture@example.test" && field("f4").value === "Admin", "Edit did not prefill the correct record");
@@ -146,17 +164,32 @@ async function checkUsersFixture() {
   await save();
 
   action("delete").click();
-  check(typeof fixture.confirmDeletion === "function" && writes.length === 5, "Delete did not wait for confirmation");
-  await fixture.confirmDeletion();
+  check(field("userConfirmAction").textContent === "DELETE" && writes.length === 6, "Delete did not wait for confirmation");
+  await fixture.confirmation.callback();
   const expectedWrites = [
     { url: "fixture/users/1/password", method: "PUT", body: { password: "fixture-password" } },
     { url: "fixture/users/1/password", method: "PUT", body: { password: "fixture-password", currentPassword: "incorrect-fixture-password" } },
     { url: "fixture/users/1/password", method: "PUT", body: { password: "fixture-password", currentPassword: "fixture-current-password" } },
+    { url: "fixture/users/1/disable", method: "PUT" },
     { url: "fixture/users/1", method: "PUT", body: { username, email: "fixture@example.test", role: "Admin" } },
     { url: "fixture/users", method: "POST", body: { username: "New user", email: "new@example.test", role: "Viewer", password: "fixture-create-password" } },
     { url: "fixture/users/1", method: "DELETE" },
   ];
   check(JSON.stringify(writes) === JSON.stringify(expectedWrites), "Password, Add, Edit, or Delete request changed");
+
+  fixture.rejectAdminRemoval = true;
+  const conflict = () => fixture.toast.type === "error" && fixture.toast.message === "Cannot remove the last active administrator";
+  openModal(users[0]);
+  field("f4").value = "Viewer";
+  await save();
+  check(modal.classList.contains("active") && conflict(), "A blocked role change should show the conflict");
+  closeModal();
+  for (const [start, id] of [[disableUser, 2], [del, 1]]) {
+    fixture.toast = {};
+    start(id);
+    await fixture.confirmation.callback();
+    check(conflict(), "A blocked disable or delete should show the conflict");
+  }
 }
 
 test("Users inline JavaScript parses", () => {

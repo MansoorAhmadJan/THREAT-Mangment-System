@@ -72,7 +72,7 @@ async function startDatabase(t, mysqld) {
   await admin.query("CREATE DATABASE ctms_password_it");
   pool = mysql.createPool({ ...options, database: "ctms_password_it" });
   const schema = readFileSync(join(__dirname, "../../schema_final.sql"), "utf16le");
-  for (const table of ["users", "user_sessions", "auditlogs"]) {
+  for (const table of ["users", "user_sessions", "auditlogs", "analysts"]) {
     const definition = schema.match(new RegExp("CREATE TABLE `" + table + "` \\([\\s\\S]+?\\) ENGINE=InnoDB[^;]*;"));
     assert.ok(definition, `Missing schema definition for ${table}`);
     await pool.query(definition[0]);
@@ -81,7 +81,7 @@ async function startDatabase(t, mysqld) {
 }
 
 // Set CTMS_PASSWORD_TEST_MYSQLD to an absolute mysqld path to launch a disposable instance.
-test("password changes on disposable MySQL", {
+test("user account security on disposable MySQL", {
   skip: !process.env.CTMS_PASSWORD_TEST_MYSQLD,
   timeout: 45000,
 }, async t => {
@@ -93,6 +93,7 @@ test("password changes on disposable MySQL", {
   const store = createSessionStore(pool);
   let failAt;
   let beforeCheckout;
+  let onAdminLock;
   const database = {
     execute: pool.execute.bind(pool),
     async getConnection() {
@@ -104,6 +105,9 @@ test("password changes on disposable MySQL", {
       connection.execute = async (sql, values) => {
         if (failAt && sql.startsWith(failAt)) {
           return connection.query("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Injected transaction failure'");
+        }
+        if (onAdminLock && sql.startsWith("SELECT user_id FROM users FORCE INDEX (PRIMARY)")) {
+          return onAdminLock(() => execute(sql, values));
         }
         return execute(sql, values);
       };
@@ -152,9 +156,12 @@ test("password changes on disposable MySQL", {
   }
   const change = (id, token, currentPassword, password = newSecret) =>
     request(`/users/${id}/password`, "PUT", { password, currentPassword }, token);
+  const disable = (id, token) => request(`/users/${id}/disable`, "PUT", undefined, token);
+  const remove = (id, token) => request(`/users/${id}`, "DELETE", undefined, token);
+  const demote = (id, token) => request(`/users/${id}`, "PUT", { role: "Viewer" }, token);
   const access = async token => (await request("/protected", "GET", undefined, token)).status;
   const auditFor = async id => (await pool.execute(
-    "SELECT action, table_name, record_id, description, performed_by FROM auditlogs WHERE record_id = ?", [id]
+    "SELECT action, table_name, record_id, description, performed_by FROM auditlogs WHERE record_id = ? ORDER BY log_id", [id]
   ))[0];
   const adminId = await createUser("fixture-admin", "Admin");
   const adminToken = await tokenFor("fixture-admin");
@@ -273,4 +280,219 @@ test("password changes on disposable MySQL", {
       });
     }
   }
+
+  await t.test("only an admin can disable an account and invalid or missing targets are rejected", async () => {
+    const id = await createUser("fixture-disable-permissions");
+    const token = await tokenFor("fixture-disable-permissions");
+    assert.equal((await disable(id)).status, 401);
+    assert.equal((await disable(id, token)).status, 403);
+    assert.equal((await disable("invalid", adminToken)).status, 400);
+    assert.equal((await disable(2147483647, adminToken)).status, 404);
+    assert.equal(await access(token), 204);
+    assert.deepEqual(await auditFor(id), []);
+    assert.deepEqual(await auditFor(2147483647), []);
+  });
+
+  await t.test("disabling revokes sessions, blocks login, and retains the account and its history", async () => {
+    const username = "fixture-disable-history";
+    const id = await createUser(username, "Analyst");
+    const first = await tokenFor(username);
+    const second = await tokenFor(username);
+    const [analyst] = await pool.execute("INSERT INTO analysts (user_id, name) VALUES (?, ?)", [id, username]);
+    await pool.execute(
+      "INSERT INTO auditlogs (action, table_name, record_id, description, performed_by) VALUES (?,?,?,?,?)",
+      ["UPDATE", "Users", id, "Historical fixture entry", id]
+    );
+
+    const response = await disable(id, adminToken);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { message: "User disabled" });
+    const [[account]] = await pool.execute(
+      "SELECT username, role, password, disabled_at, TIMESTAMPDIFF(SECOND, disabled_at, UTC_TIMESTAMP(6)) AS age FROM users WHERE user_id = ?",
+      [id]
+    );
+    assert.equal(account.username, username);
+    assert.equal(account.role, "Analyst");
+    assert.equal(account.password, oldHash);
+    assert.ok(account.disabled_at && account.age >= 0 && account.age < 30);
+    assert.deepEqual(await Promise.all([access(first), access(second), access(adminToken)]), [401, 401, 204]);
+    const denied = await login(username, oldSecret);
+    assert.equal(denied.status, 401);
+    assert.deepEqual(await denied.json(), { error: "Wrong username or password" });
+    const [sessions] = await pool.execute("SELECT session_hash FROM user_sessions WHERE user_id = ?", [id]);
+    assert.deepEqual(sessions, []);
+    const [[linkedAnalyst]] = await pool.execute("SELECT user_id FROM analysts WHERE analyst_id = ?", [analyst.insertId]);
+    assert.equal(linkedAnalyst.user_id, id);
+
+    assert.equal((await disable(id, adminToken)).status, 200);
+    const [[afterRetry]] = await pool.execute("SELECT disabled_at FROM users WHERE user_id = ?", [id]);
+    assert.deepEqual(afterRetry.disabled_at, account.disabled_at);
+    assert.deepEqual(await auditFor(id), [
+      { action: "UPDATE", table_name: "Users", record_id: id, description: "Historical fixture entry", performed_by: id },
+      { action: "UPDATE", table_name: "Users", record_id: id, description: "User disabled", performed_by: adminId },
+    ]);
+    const roster = await request("/users", "GET", undefined, adminToken);
+    assert.equal(roster.status, 200);
+    const listed = (await roster.json()).find(user => user.user_id === id);
+    assert.equal(listed.disabled_at, account.disabled_at.toISOString());
+  });
+
+  await t.test("a login that read the password before disabling cannot create a session after disabling", async () => {
+    const username = "fixture-disable-login-race";
+    const id = await createUser(username);
+    const verified = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    beforeCheckout = () => {
+      verified.resolve();
+      return resume.promise;
+    };
+    const pending = login(username, oldSecret);
+    try {
+      await Promise.race([
+        verified.promise,
+        pending.then(() => assert.fail("Login completed before checkout")),
+      ]);
+      assert.equal((await disable(id, adminToken)).status, 200);
+    } finally {
+      beforeCheckout = undefined;
+      resume.resolve();
+    }
+    assert.equal((await pending).status, 401);
+    const [sessions] = await pool.execute("SELECT session_hash FROM user_sessions WHERE user_id = ?", [id]);
+    assert.deepEqual(sessions, []);
+  });
+
+  for (const [label, statement] of [["session delete", "DELETE FROM user_sessions"], ["audit insert", "INSERT INTO auditlogs"]]) {
+    await t.test(`disabling rolls back the account status and preserves sessions when ${label} fails`, async () => {
+      const username = `fixture-disable-${label.replace(" ", "-")}`;
+      const id = await createUser(username);
+      const token = await tokenFor(username);
+      failAt = statement;
+      try {
+        const response = await disable(id, adminToken);
+        assert.equal(response.status, 500);
+        assert.deepEqual(await response.json(), { error: "Unable to disable user" });
+      } finally {
+        failAt = undefined;
+      }
+      const [[account]] = await pool.execute("SELECT disabled_at FROM users WHERE user_id = ?", [id]);
+      assert.equal(account.disabled_at, null);
+      assert.equal(await access(token), 204);
+      assert.deepEqual(await auditFor(id), []);
+    });
+  }
+
+  const lastAdminError = { error: "Cannot remove the last active administrator" };
+  const activeAdmins = async () => (await pool.query(
+    "SELECT user_id FROM users WHERE disabled_at IS NULL AND CAST(role AS BINARY) = 'Admin' ORDER BY user_id"
+  ))[0].map(row => row.user_id);
+
+  await t.test("disabling, deleting, and demoting the last active administrator all return 409", async () => {
+    const [[other]] = await pool.execute("SELECT user_id FROM users WHERE username = 'fixture-self-admin'");
+    assert.equal((await demote(other.user_id, adminToken)).status, 200);
+    await createUser("fixture-lowercase-admin-role", "admin");
+    const priorAudit = await auditFor(adminId);
+
+    for (const operation of [disable, remove, demote]) {
+      const response = await operation(adminId, adminToken);
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), lastAdminError);
+    }
+    assert.deepEqual(await activeAdmins(), [adminId]);
+    assert.equal(await access(adminToken), 204);
+    assert.deepEqual(await auditFor(adminId), priorAudit);
+
+    const edit = await request(`/users/${adminId}`, "PUT", { email: "admin@example.invalid" }, adminToken);
+    assert.equal(edit.status, 200);
+    const [[profile]] = await pool.execute("SELECT username, role, email FROM users WHERE user_id = ?", [adminId]);
+    assert.deepEqual(profile, { username: "fixture-admin", role: "Admin", email: "admin@example.invalid" });
+  });
+
+  for (const [firstAction, secondAction, first, second] of [
+    ["disable", "demote", disable, demote],
+    ["demote", "delete", demote, remove],
+    ["delete", "disable", remove, disable],
+  ]) {
+    await t.test(`concurrent ${firstAction} and ${secondAction} leave one active administrator`, async () => {
+      const username = `fixture-admin-race-${firstAction}`;
+      const targetId = await createUser(username, "Admin");
+      const otherToken = await tokenFor(username);
+      const priorAudit = await auditFor(adminId);
+      assert.deepEqual(await activeAdmins(), [adminId, targetId]);
+
+      const firstLocked = Promise.withResolvers();
+      const secondStarted = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      let attempts = 0;
+      onAdminLock = async execute => {
+        const query = execute();
+        if (++attempts === 1) {
+          const rows = await query;
+          firstLocked.resolve();
+          await release.promise;
+          return rows;
+        }
+        secondStarted.resolve();
+        return query;
+      };
+
+      const firstRequest = first(targetId, adminToken);
+      let secondRequest;
+      try {
+        await Promise.race([
+          firstLocked.promise,
+          firstRequest.then(() => assert.fail("First request completed before locking the administrator rows")),
+        ]);
+        secondRequest = second(adminId, otherToken);
+        await Promise.race([
+          secondStarted.promise,
+          secondRequest.then(() => assert.fail("Second request completed without waiting for the administrator lock")),
+        ]);
+      } finally {
+        release.resolve();
+        onAdminLock = undefined;
+      }
+      const [accepted, refused] = await Promise.all([firstRequest, secondRequest]);
+      assert.equal(accepted.status, 200);
+      assert.equal(refused.status, 409);
+      assert.deepEqual(await refused.json(), lastAdminError);
+      assert.deepEqual(await activeAdmins(), [adminId]);
+      assert.equal(await access(adminToken), 204);
+      assert.deepEqual(await auditFor(adminId), priorAudit);
+      const [audit] = await auditFor(targetId);
+      assert.equal(audit.performed_by, adminId);
+      assert.equal(audit.action, firstAction === "delete" ? "DELETE" : "UPDATE");
+    });
+  }
+
+  for (const [action, operation] of [["delete", remove], ["role update", demote]]) {
+    await t.test(`a failed audit insert rolls back a ${action}`, async () => {
+      const username = `fixture-admin-audit-${action.replace(" ", "-")}`;
+      const id = await createUser(username, "Admin");
+      const token = await tokenFor(username);
+      failAt = "INSERT INTO auditlogs";
+      try {
+        assert.equal((await operation(id, adminToken)).status, 500);
+      } finally {
+        failAt = undefined;
+      }
+      assert.ok((await activeAdmins()).includes(id));
+      assert.equal(await access(token), 204);
+      assert.deepEqual(await auditFor(id), []);
+      assert.equal((await demote(id, adminToken)).status, 200);
+    });
+  }
+
+  await t.test("an administrator can delete their own unreferenced account when another admin remains", async () => {
+    const username = "fixture-admin-self-delete";
+    const id = await createUser(username, "Admin");
+    const token = await tokenFor(username);
+    assert.equal((await remove(id, token)).status, 200);
+    assert.deepEqual(await activeAdmins(), [adminId]);
+    assert.equal(await access(token), 401);
+    assert.deepEqual(await auditFor(id), [{
+      action: "DELETE", table_name: "Users", record_id: id,
+      description: "User deleted their own account", performed_by: null,
+    }]);
+  });
 });
