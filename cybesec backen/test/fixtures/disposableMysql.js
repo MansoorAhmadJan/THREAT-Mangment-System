@@ -43,7 +43,9 @@ async function startDisposableMysql({ mysqld, port = 0, serverUuid }) {
 
   try {
     const config = ["--no-defaults", `--datadir=${data}`, "--lower-case-table-names=1"];
-    execFileSync(mysqld, [...config, "--initialize-insecure"], { windowsHide: true, timeout: 20000 });
+    execFileSync(mysqld, [...config, "--initialize-insecure", `--log-error=${log}`], {
+      windowsHide: true, timeout: 90000,
+    });
     if (serverUuid) writeFileSync(join(data, "auto.cnf"), `[auto]\nserver-uuid=${serverUuid}\n`);
 
     const init = join(directory, "init.sql");

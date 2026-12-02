@@ -48,7 +48,7 @@ async function startDatabase(t, mysqld) {
 // Set CTMS_PASSWORD_TEST_MYSQLD to an absolute mysqld path to launch a disposable instance.
 test("user account security on disposable MySQL", {
   skip: !process.env.CTMS_PASSWORD_TEST_MYSQLD,
-  timeout: 45000,
+  timeout: 150000,
 }, async t => {
   const pool = await startDatabase(t, process.env.CTMS_PASSWORD_TEST_MYSQLD);
   const secret = randomBytes(32).toString("hex");

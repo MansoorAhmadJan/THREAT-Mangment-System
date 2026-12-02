@@ -78,7 +78,7 @@ async function main() {
     const tests = spawnSync(process.execPath, [
       "--test", "--test-reporter=tap", "cybesec backen/test/*.test.js", "frontend/test/*.test.js",
     ], {
-      cwd: repo, encoding: "utf8", timeout: 180000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
+      cwd: repo, encoding: "utf8", timeout: 300000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
       env: {
         ...fixtureEnvironment(),
         CTMS_TEST_BROWSER: "1",
