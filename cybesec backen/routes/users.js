@@ -4,6 +4,41 @@ const bcrypt = require("bcrypt");
 const db = require("../config/db");
 const { body, param, validationResult } = require("express-validator");
 const requireRole = require("../middleware/requireRole");
+const { createSessionStore } = require("../sessionStore");
+
+async function changePassword(userId, actorId, hash) {
+  const connection = await db.promise().getConnection();
+  let committed = false;
+
+  try {
+    await connection.beginTransaction();
+    // Login also locks the user row before touching sessions.
+    const [result] = await connection.execute(
+      "UPDATE users SET password = ? WHERE user_id = ?",
+      [hash, userId]
+    );
+    if (result.affectedRows === 0) return false;
+
+    await createSessionStore(connection).revokeUserSessions(userId);
+    await connection.execute(
+      "INSERT INTO auditlogs (action, table_name, record_id, description, performed_by) VALUES (?,?,?,?,?)",
+      ["UPDATE", "Users", userId, "Password changed", actorId]
+    );
+    await connection.commit();
+    committed = true;
+    return true;
+  } finally {
+    if (!committed) {
+      try {
+        await connection.rollback();
+      } catch (error) {
+        connection.destroy();
+        throw error;
+      }
+    }
+    connection.release();
+  }
+}
 
 // GET all users — Admin only: this is an account roster (emails, roles), not operational data
 router.get("/", requireRole("Admin"), (req, res) => {
@@ -91,7 +126,7 @@ router.put("/:id/password",
     }
     return res.status(403).json({ error: "Forbidden — you can only change your own password" });
   },
-  param("id").isInt().withMessage("Invalid user id"),
+  param("id").isInt({ min: 1, max: 2147483647 }).withMessage("Invalid user id"),
   body("password").notEmpty().withMessage("Password is required")
     .isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
   async (req, res) => {
@@ -101,25 +136,15 @@ router.put("/:id/password",
     const { password } = req.body;
 
     try {
-      const hashed = await bcrypt.hash(password, 10);
-      db.query(
-        "UPDATE Users SET password=? WHERE user_id=?",
-        [hashed, req.params.id],
-        (err) => {
-          if (err) return res.status(500).json({ error: err.message });
-
-          db.query(
-            "INSERT INTO AuditLogs (action, table_name, record_id, description, performed_by) VALUES (?,?,?,?,?)",
-            ["UPDATE", "Users", req.params.id, "Password changed", req.user.user_id],
-            (auditErr) => { if (auditErr) console.error("Audit log failed:", auditErr.message); }
-          );
-
-          res.json({ message: "Password changed" });
-        }
-      );
-    } catch (err) {
-      res.status(500).json({ error: err.message });
+      const hash = await bcrypt.hash(password, 10);
+      if (!(await changePassword(Number(req.params.id), req.user.user_id, hash))) {
+        return res.status(404).json({ error: "User not found" });
+      }
+    } catch {
+      return res.status(500).json({ error: "Unable to change password" });
     }
+
+    return res.json({ message: "Password changed" });
   }
 );
 
