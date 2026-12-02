@@ -239,6 +239,8 @@ test("frontend supplies the current JWT through Socket.IO auth and preserves inc
   const handlers = new Map();
   const toasts = [];
   runInNewContext(source.slice(start, end), {
+    logoutPending: false,
+    incidentSocket: null,
     document: { createElement: () => ({}), head: { appendChild: script => script.onload() } },
     localStorage: { getItem: () => session },
     io: (url, options) => {

@@ -1,4 +1,6 @@
 const API = "http://localhost:3000/api/";
+let logoutPending = false;
+let incidentSocket;
 
 /* ── AUTHENTICATED FETCH HELPER ─── */
 function authFetch(url, options = {}) {
@@ -12,9 +14,13 @@ function authFetch(url, options = {}) {
 
   return fetch(url, { ...options, headers }).then(res => {
     if (res.status === 401 || res.status === 403) {
-      showToast("Session expired — please log in again", "error");
-      localStorage.removeItem("cy_user");
-      setTimeout(() => window.location.href = "index.html", 1500);
+      if (!logoutPending) {
+        showToast("Session expired — please log in again", "error");
+        localStorage.removeItem("cy_user");
+        setTimeout(() => {
+          if (!logoutPending) window.location.href = "index.html";
+        }, 1500);
+      }
       throw new Error("Unauthorized");
     }
     return res;
@@ -46,21 +52,32 @@ function showToast(msg, type = "success") {
 
 /* ── LOGOUT ──────────────────────────────────── */
 async function logout() {
-  const { token } = JSON.parse(localStorage.getItem("cy_user") || "{}");
-  if (token) {
+  if (logoutPending) return;
+  logoutPending = true;
+
+  let token;
+  try {
+    token = JSON.parse(localStorage.getItem("cy_user"))?.token;
+  } catch { /* Clear malformed local authentication too. */ }
+  localStorage.removeItem("cy_user");
+  incidentSocket?.disconnect();
+
+  let result = "local";
+  if (typeof token === "string" && token) {
     try {
       const response = await fetch(API + "auth/logout", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
       });
-      if (!response.ok) throw new Error("Logout failed");
-    } catch {
-      showToast("Unable to sign out. Please try again.", "error");
-      return;
-    }
+      if (response.status === 204) result = "revoked";
+    } catch { /* The browser is already signed out. */ }
   }
-  localStorage.removeItem("cy_user");
-  window.location.href = "index.html";
+  try {
+    sessionStorage.setItem("cy_logout_result", result);
+  } catch { /* Redirect even if browser policy prevents storing the notice. */ }
+  window.location.replace("index.html");
 }
 
 /* ── CUSTOM CONFIRM DIALOG ──────────────────── */
@@ -298,6 +315,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const script = document.createElement("script");
     script.src = "http://localhost:3000/socket.io/socket.io.js";
     script.onload = () => {
+      if (logoutPending) return;
       const socket = io("http://localhost:3000", {
         auth: callback => {
           let token;
@@ -307,6 +325,7 @@ document.addEventListener("DOMContentLoaded", () => {
           callback(typeof token === "string" ? { token } : {});
         },
       });
+      incidentSocket = socket;
       socket.on("new_incident", data => {
         const icon = data.severity === "Critical" ? "🔴" : data.severity === "High" ? "🟠" : "🟡";
         showToast(`${icon} New incident: ${data.threat} on ${data.system}`,
