@@ -1,11 +1,9 @@
 const assert = require("node:assert/strict");
-const { spawn, execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { once } = require("node:events");
-const { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } = require("node:fs");
+const { readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
-const { tmpdir } = require("node:os");
-const { dirname, isAbsolute, join } = require("node:path");
+const { dirname, join } = require("node:path");
 const { test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const bcrypt = require("bcrypt");
@@ -16,6 +14,7 @@ const { Server } = require("socket.io");
 const { configureIncidentNotifications, notifyIncidentReaders } = require("../incidentNotifications");
 const createAuthMiddleware = require("../middleware/auth");
 const { createSessionStore } = require("../sessionStore");
+const { startDisposableMysql } = require("./fixtures/disposableMysql");
 
 const connect = require(join(dirname(require.resolve("socket.io")), "../client-dist/socket.io.js"));
 
@@ -26,54 +25,15 @@ async function listen(server) {
 }
 
 async function startDatabase(t, mysqld) {
-  assert.ok(isAbsolute(mysqld), "Supply the absolute path to the isolated test's mysqld binary");
-  const temp = realpathSync(tmpdir());
-  const directory = mkdtempSync(join(temp, "ctms-password-mysql-"));
-  assert.equal(dirname(realpathSync(directory)), temp);
-  const data = join(directory, "data");
-  const password = randomBytes(24).toString("hex");
-  let instance, exited, admin, pool;
-  let verified = false;
+  const { admin, options, stop } = await startDisposableMysql({ mysqld });
+  let pool;
   t.after(async () => {
     try {
       await pool?.end();
     } finally {
-      if (verified) await admin.query("SHUTDOWN").catch(() => instance.kill());
-      else if (instance?.exitCode === null) instance.kill();
-      await admin?.end().catch(() => {});
-      await exited;
-      rmSync(directory, { recursive: true, force: true });
+      await stop();
     }
   });
-
-  const probe = createServer();
-  const port = await listen(probe);
-  await new Promise(resolve => probe.close(resolve));
-  const config = ["--no-defaults", `--datadir=${data}`];
-  execFileSync(mysqld, [...config, "--initialize-insecure"], { windowsHide: true, timeout: 15000 });
-  const init = join(directory, "init.sql");
-  writeFileSync(init, `ALTER USER 'root'@'localhost' IDENTIFIED BY '${password}';\n`);
-  instance = spawn(mysqld, [
-    ...config, "--bind-address=127.0.0.1", `--port=${port}`, "--mysqlx=OFF",
-    `--init-file=${init}`, `--log-error=${join(directory, "mysqld.log")}`,
-  ], { windowsHide: true, stdio: "ignore" });
-  exited = new Promise(resolve => instance.once("close", resolve));
-  let startError;
-  instance.once("error", error => { startError = error; });
-  const options = { host: "127.0.0.1", user: "root", port, password, connectTimeout: 1000 };
-  for (let attempt = 0; attempt < 60 && !admin; attempt++) {
-    if (startError) throw startError;
-    if (instance.exitCode !== null) break;
-    try {
-      admin = await mysql.createConnection(options);
-    } catch {
-      await delay(150);
-    }
-  }
-  assert.ok(admin, "The disposable MySQL instance did not start");
-  const [[identity]] = await admin.query("SELECT @@datadir AS dataDirectory");
-  assert.equal(realpathSync(identity.dataDirectory), realpathSync(data));
-  verified = true;
   await admin.query("CREATE DATABASE ctms_password_it");
   pool = mysql.createPool({ ...options, database: "ctms_password_it" });
   const schema = readFileSync(join(__dirname, "../../schema_final.sql"), "utf16le");

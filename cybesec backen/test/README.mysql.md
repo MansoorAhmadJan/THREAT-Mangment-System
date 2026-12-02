@@ -1,4 +1,16 @@
-# Patch audit MySQL integration tests
+# MySQL integration tests
+
+GitHub Actions runs the same regression command against disposable local databases and requires zero skips. To reproduce the job from the repository root on Windows, install both locked dependency sets and use the MySQL server and client binaries from the same installation. Chrome or Edge must be available for the browser regressions.
+
+```powershell
+npm ci
+npm --prefix 'cybesec backen' ci
+node 'cybesec backen/test/runMysqlRegression.js' (Get-Command mysqld.exe).Source
+```
+
+The runner checks that loopback port 3307 is free and starts a fresh MySQL process in a temporary directory. It creates the patch audit schemas from the current dump and a pre-002 fixture upgraded by migrations 001 and 002. The password, account, and Socket.IO integration tests start their own disposable instance on an ephemeral loopback port. The runner generates test credentials on each invocation and closes both instances through fixture cleanup.
+
+## Run the patch audit suite against an existing isolated fixture
 
 Run this suite from the repository root in a clean, dedicated PowerShell session. Clear inherited `NODE_OPTIONS` before starting Node so a preload cannot load application configuration. The suite generates its own JWT secret and refuses to run if `JWT_SECRET` is already set.
 

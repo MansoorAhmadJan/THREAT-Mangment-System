@@ -33,12 +33,18 @@ jobs:
         working-directory: cybesec backen
         run: npm ci
 
-      - name: Run regression tests
-        env:
-          CTMS_TEST_BROWSER: '1'
+      - name: Run regressions with disposable MySQL and Chromium
         run: |
           if (!(Test-Path -LiteralPath 'C:\Program Files\Google\Chrome\Application\chrome.exe') -and
               !(Test-Path -LiteralPath 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')) {
             throw 'Chrome or Edge is required for the browser regression tests.'
           }
-          node --test 'cybesec backen/test/*.test.js' 'frontend/test/*.test.js'
+          $mysqld = (Get-Command mysqld.exe -ErrorAction SilentlyContinue).Source
+          if (!$mysqld) {
+            $mysqlRoots = @("$env:ProgramFiles\MySQL", "$env:ChocolateyInstall\lib\mysql", 'C:\tools\mysql')
+            $mysqld = Get-ChildItem -LiteralPath $mysqlRoots -Filter 'mysqld.exe' -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'mysql.exe') } |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!$mysqld) { throw 'The MySQL server and client binaries are required for integration tests.' }
+          node 'cybesec backen/test/runMysqlRegression.js' $mysqld
