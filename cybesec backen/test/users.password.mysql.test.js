@@ -10,9 +10,14 @@ const { test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const bcrypt = require("bcrypt");
 const express = require("express");
+const jwt = require("jsonwebtoken");
 const mysql = require("mysql2/promise");
+const { Server } = require("socket.io");
+const { configureIncidentNotifications, notifyIncidentReaders } = require("../incidentNotifications");
 const createAuthMiddleware = require("../middleware/auth");
 const { createSessionStore } = require("../sessionStore");
+
+const connect = require(join(dirname(require.resolve("socket.io")), "../client-dist/socket.io.js"));
 
 async function listen(server) {
   server.listen(0, "127.0.0.1");
@@ -94,6 +99,7 @@ test("user account security on disposable MySQL", {
   let failAt;
   let beforeCheckout;
   let onAdminLock;
+  let afterDeliveryLock;
   const database = {
     execute: pool.execute.bind(pool),
     async getConnection() {
@@ -108,6 +114,11 @@ test("user account security on disposable MySQL", {
         }
         if (onAdminLock && sql.startsWith("SELECT user_id FROM users FORCE INDEX (PRIMARY)")) {
           return onAdminLock(() => execute(sql, values));
+        }
+        if (afterDeliveryLock && sql.startsWith("SELECT expires_at AS expiresAt FROM user_sessions")) {
+          const rows = await execute(sql, values);
+          await afterDeliveryLock();
+          return rows;
         }
         return execute(sql, values);
       };
@@ -132,11 +143,10 @@ test("user account security on disposable MySQL", {
   app.use("/users", authenticate, require("../routes/users"));
   app.get("/protected", authenticate, (req, res) => res.sendStatus(204));
   const server = createServer(app);
+  const io = new Server(server);
+  configureIncidentNotifications(io, secret, createSessionStore(database));
   const port = await listen(server);
-  t.after(() => new Promise(resolve => {
-    server.close(resolve);
-    server.closeAllConnections();
-  }));
+  t.after(() => io.close());
   const request = (path, method, body, token) => fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
@@ -533,5 +543,114 @@ test("user account security on disposable MySQL", {
       action: "DELETE", table_name: "Users", record_id: id,
       description: "User deleted their own account", performed_by: null,
     }]);
+  });
+
+  await t.test("Socket.IO delivery is ordered with session revocation on real MySQL locks", async suite => {
+    async function connectReader(testContext, token) {
+      const socket = connect(`http://127.0.0.1:${port}`, {
+        auth: { token }, transports: ["websocket"], reconnection: false, autoConnect: false, timeout: 2000,
+      });
+      testContext.after(() => socket.disconnect());
+      const connected = new Promise((resolve, reject) => {
+        socket.once("connect", resolve);
+        socket.once("connect_error", reject);
+      });
+      socket.connect();
+      await connected;
+      return socket;
+    }
+
+    async function waitForRowLock(table) {
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        const [waits] = await pool.execute(
+          `SELECT 1 FROM performance_schema.data_lock_waits w
+           JOIN performance_schema.data_locks l
+             ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+           WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = ?`,
+          [table]
+        );
+        if (waits.length) return;
+        await delay(15);
+      }
+      assert.fail(`Expected a real MySQL row-lock wait on ${table}`);
+    }
+
+    const send = id => notifyIncidentReaders(io, "incident_updated", { id });
+
+    for (const [action, blockedTable] of [["logout", "user_sessions"], ["disable", "users"]]) {
+      await suite.test(`dispatch holds locks until enqueue when it wins against ${action}`, async caseTest => {
+        const username = `fixture-socket-dispatch-${action}`;
+        const id = await createUser(username);
+        const token = await tokenFor(username);
+        const socket = await connectReader(caseTest, token);
+        const delivered = once(socket, "incident_updated");
+        const locked = Promise.withResolvers();
+        const resume = Promise.withResolvers();
+        afterDeliveryLock = () => {
+          locked.resolve();
+          return resume.promise;
+        };
+
+        const dispatch = send(1);
+        let revoke;
+        try {
+          await Promise.race([
+            locked.promise,
+            dispatch.then(() => assert.fail("Dispatch completed before taking the session lock")),
+          ]);
+          revoke = action === "logout" ? request("/auth/logout", "POST", undefined, token) : disable(id, adminToken);
+          await waitForRowLock(blockedTable);
+        } finally {
+          afterDeliveryLock = undefined;
+          resume.resolve();
+          await Promise.all([dispatch, revoke]);
+        }
+        assert.deepEqual(await delivered, [{ id: 1 }]);
+        assert.equal((await revoke).status, action === "logout" ? 204 : 200);
+        assert.equal(await access(token), 401);
+
+        const subsequent = [];
+        socket.onAny(event => subsequent.push(event));
+        const disconnected = once(socket, "disconnect");
+        await send(2);
+        const [reason] = await disconnected;
+        assert.equal(reason, "io server disconnect");
+        assert.deepEqual(subsequent, []);
+      });
+
+      await suite.test(`dispatch skips notifications when ${action} holds the lock first`, async caseTest => {
+        const username = `fixture-socket-revoke-${action}`;
+        const userId = await createUser(username);
+        const token = await tokenFor(username);
+        const socket = await connectReader(caseTest, token);
+        const received = [];
+        socket.onAny(event => received.push(event));
+        const disconnected = once(socket, "disconnect");
+        const connection = await pool.getConnection();
+        const transactionalStore = createSessionStore(connection);
+        let dispatch;
+        try {
+          await connection.beginTransaction();
+          if (action === "logout") {
+            assert.equal(await transactionalStore.revokeSession({ userId, sessionId: jwt.decode(token).jti }), true);
+          } else {
+            await connection.execute("UPDATE users SET disabled_at = UTC_TIMESTAMP(6) WHERE user_id = ?", [userId]);
+            assert.equal(await transactionalStore.revokeUserSessions(userId), 1);
+          }
+          dispatch = send(3);
+          await waitForRowLock(blockedTable);
+          await connection.commit();
+        } finally {
+          await connection.rollback();
+          connection.release();
+          await dispatch;
+        }
+        const [reason] = await disconnected;
+        assert.equal(reason, "io server disconnect");
+        assert.deepEqual(received, []);
+        assert.equal(await access(token), 401);
+      });
+    }
   });
 });

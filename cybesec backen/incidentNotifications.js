@@ -55,19 +55,19 @@ async function notifyIncidentReaders(io, event, payload) {
           socket.data.expiresAt <= Date.now()) return;
 
       const { identity } = socket.data;
-      let session;
       try {
-        session = await sessionStore.findActiveSession(identity);
+        await sessionStore.withLockedActiveSession(identity, session => {
+          if (!socket.connected || !socket.rooms.has(incidentReaders) ||
+              socket.data.expiresAt <= Date.now()) return;
+          if (activeSessionDeadline(identity, session) === null) {
+            socket.disconnect(true);
+            return;
+          }
+          socket.emit(event, payload);
+        });
       } catch {
-        return;
+        // A failed authorization lookup skips this notification.
       }
-      if (!socket.connected || !socket.rooms.has(incidentReaders)) return;
-      if (socket.data.expiresAt <= Date.now()) return;
-      if (activeSessionDeadline(identity, session) === null) {
-        socket.disconnect(true);
-        return;
-      }
-      socket.emit(event, payload);
     });
     pendingNotifications.set(socket, delivery);
     try {

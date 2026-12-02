@@ -56,6 +56,56 @@ test("active lookup binds the user and digest, checks expiry and account state, 
   assert.deepEqual(calls.map(call => call.params), [[digest(sessionId), userId], [digest(sessionId), userId + 1]]);
 });
 
+test("locked delivery reads the account before the session and invokes the callback before releasing locks", async () => {
+  const steps = [];
+  const connection = {
+    async beginTransaction() { steps.push("begin"); },
+    async execute(sql, parameters) {
+      if (sql.includes("FROM users")) {
+        assert.match(sql, /WHERE user_id = \? FOR SHARE/);
+        assert.deepEqual(parameters, [userId]);
+        steps.push("account");
+        return [[{ role: "Viewer", disabled_at: null }]];
+      }
+      assert.match(sql, /expires_at > UNIX_TIMESTAMP\(\)\s+FOR SHARE/);
+      assert.deepEqual(parameters, [digest(sessionId), userId]);
+      steps.push("session");
+      return [[{ expiresAt }]];
+    },
+    async rollback() { steps.push("rollback"); },
+    release() { steps.push("release"); },
+  };
+  const store = createSessionStore({
+    execute() { assert.fail("Use the checked-out transaction"); },
+    async getConnection() { return connection; },
+  });
+
+  await store.withLockedActiveSession({ userId, sessionId }, session => {
+    assert.deepEqual(session, { userId, role: "Viewer", expiresAt });
+    steps.push("enqueue");
+  });
+  assert.deepEqual(steps, ["begin", "account", "session", "enqueue", "rollback", "release"]);
+});
+
+test("a failed locked lookup skips enqueue and discards the connection if rollback fails", async () => {
+  const steps = [];
+  const failure = new Error("Fixture rollback failed");
+  const connection = {
+    async beginTransaction() { steps.push("begin"); },
+    async execute() { throw new Error("Fixture query failed"); },
+    async rollback() { steps.push("rollback"); throw failure; },
+    destroy() { steps.push("destroy"); },
+    release() { assert.fail("The connection must not be reused"); },
+  };
+  const store = createSessionStore({ execute() {}, async getConnection() { return connection; } });
+
+  await assert.rejects(
+    store.withLockedActiveSession({ userId, sessionId }, () => assert.fail("Unexpected enqueue")),
+    error => error === failure
+  );
+  assert.deepEqual(steps, ["begin", "rollback", "destroy"]);
+});
+
 test("account lookup distinguishes enabled, disabled, and missing accounts", async () => {
   const enabled = { userId, role: "Analyst", disabledAt: null };
   const disabled = { userId: userId + 1, role: "Analyst", disabledAt: "2026-11-22 08:00:00.000000" };

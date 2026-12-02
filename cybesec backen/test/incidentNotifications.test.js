@@ -26,12 +26,16 @@ async function startFixture(t, secret = testSecret) {
   const server = http.createServer();
   const io = new Server(server);
   const clients = [];
-  configureIncidentNotifications(io, secret, {
+  const store = {
     async findActiveSession({ sessionId, userId }) {
       const session = sessions.get(sessionId);
       return session?.userId === userId ? session : null;
     },
-  });
+    async withLockedActiveSession(identity, enqueue) {
+      enqueue(await this.findActiveSession(identity));
+    },
+  };
+  configureIncidentNotifications(io, secret, store);
   t.after(async () => {
     clients.forEach(socket => socket.disconnect());
     await io.close();
@@ -41,6 +45,7 @@ async function startFixture(t, secret = testSecret) {
   const url = "http://127.0.0.1:" + server.address().port;
   return {
     io,
+    store,
     client(auth) {
       const socket = connect(url, {
         auth, autoConnect: false, forceNew: true, reconnection: false, timeout: 2000,
@@ -202,6 +207,25 @@ test("a connection loses incident access when its current account role becomes i
   assert.equal(reason, "io server disconnect");
   assert.deepEqual(received, []);
   assert.equal(await connectResult(client({ token })), "Unauthorized");
+});
+
+test("a database failure skips this notification and allows the next authorization check", { timeout: 5000 }, async t => {
+  const { io, client, store } = await startFixture(t);
+  const socket = client({ token: tokenFor("Viewer") });
+  assert.equal(await connectResult(socket), null);
+  const received = [];
+  socket.onAny(event => received.push(event));
+
+  const broken = t.mock.method(store, "withLockedActiveSession", async () => {
+    throw new Error("Fixture database unavailable");
+  });
+  await notifyIncidentReaders(io, "incident_updated", { id: 1 });
+  broken.mock.restore();
+
+  const next = once(socket, "incident_updated");
+  await notifyIncidentReaders(io, "incident_updated", { id: 2 });
+  assert.deepEqual(await next, [{ id: 2 }]);
+  assert.deepEqual(received, ["incident_updated"]);
 });
 
 test("frontend supplies the current JWT through Socket.IO auth and preserves incident refresh", () => {

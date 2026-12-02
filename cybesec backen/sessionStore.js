@@ -22,7 +22,8 @@ function validateBatchSize(limit) {
   }
 }
 
-// Pass a mysql2 promise pool or an existing transaction connection. The caller owns the transaction.
+// Ordinary operations accept a pool or a caller-owned transaction connection.
+// withLockedActiveSession requires a pool and owns its own transaction.
 function createSessionStore(executor) {
   if (typeof executor?.execute !== "function") throw new TypeError("Expected a MySQL promise executor");
 
@@ -53,6 +54,39 @@ function createSessionStore(executor) {
         [hashSessionId(sessionId), userId]
       );
       return rows[0] ?? null;
+    },
+
+    async withLockedActiveSession({ userId, sessionId }, enqueue) {
+      validateUserId(userId);
+      const digest = hashSessionId(sessionId);
+      const connection = await executor.getConnection();
+
+      try {
+        await connection.beginTransaction();
+        // Account changes lock the user before deleting sessions. Use the same order.
+        const [[account]] = await connection.execute(
+          "SELECT role, disabled_at FROM users WHERE user_id = ? FOR SHARE",
+          [userId]
+        );
+        if (!account || account.disabled_at !== null) return enqueue(null);
+
+        const [[session]] = await connection.execute(
+          `SELECT expires_at AS expiresAt FROM user_sessions
+           WHERE session_hash = ? AND user_id = ? AND expires_at > UNIX_TIMESTAMP()
+           FOR SHARE`,
+          [digest, userId]
+        );
+        // This callback enqueues synchronously. Never hold row locks for a client acknowledgement.
+        return enqueue(session ? { userId, role: account.role, expiresAt: session.expiresAt } : null);
+      } finally {
+        try {
+          await connection.rollback();
+        } catch (error) {
+          connection.destroy();
+          throw error;
+        }
+        connection.release();
+      }
     },
 
     async findAccountStatus(userId) {
