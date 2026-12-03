@@ -1,12 +1,11 @@
 const assert = require("node:assert/strict");
-const { execFile } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { existsSync, mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const http = require("node:http");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
-const { promisify } = require("node:util");
 const { runInNewContext } = require("node:vm");
 
 const source = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
@@ -38,24 +37,40 @@ const chromium = [
 ].find(existsSync);
 const browserSkip = process.env.CTMS_TEST_BROWSER !== "1" ? "Set CTMS_TEST_BROWSER=1 to run Chromium" : !chromium && "Chromium is not installed";
 
-test("PDF export uses the shipped local module and writes only filtered rows in Chromium", { skip: browserSkip, timeout: 20000 }, async t => {
+test("PDF export uses the shipped local module and writes only filtered rows in Chromium", { skip: browserSkip, timeout: 55000 }, async t => {
   const browserDirectory = mkdtempSync(join(tmpdir(), "ctms-exports-"));
   t.after(() => rmSync(browserDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const pdfModule = readFileSync(join(__dirname, "../vendor/soc-pdf.js"));
+  const { promise: completed, resolve: report } = Promise.withResolvers();
   let pdfRequests = 0;
   const server = http.createServer((req, res) => {
     if (req.url === "/js/app.js") res.writeHead(200, { "Content-Type": "text/javascript" }).end(source);
     else if (req.url === "/vendor/soc-pdf.js") {
       pdfRequests++;
       res.writeHead(200, { "Content-Type": "text/javascript" }).end(pdfModule);
+    } else if (req.url === "/result" && req.method === "POST") {
+      let result = "";
+      req.setEncoding("utf8");
+      req.on("data", chunk => { result += chunk; });
+      req.on("end", () => { res.writeHead(204).end(); report(result); });
     } else if (req.url === "/") res.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html>
-      <body class="soc-app"><output id="result">PENDING</output><p id="toast"></p>
+      <body class="soc-app"><p id="toast"></p>
       <script>localStorage.setItem("cy_user", JSON.stringify({ token: "fixture", role: "Analyst" }));</script>
       <script src="/js/app.js"></script>
       <script>
+        const report = body => fetch("/result", { method: "POST", body });
         (async () => {
           let exportBlob;
+          const { promise: download, resolve: downloadRequested } = Promise.withResolvers();
           URL.createObjectURL = blob => { exportBlob = blob; return "blob:" + location.origin + "/ctms-fixture"; };
+          const dispatch = HTMLAnchorElement.prototype.dispatchEvent;
+          HTMLAnchorElement.prototype.dispatchEvent = function (event) {
+            if (event.type === "click" && this.download.endsWith(".pdf")) {
+              downloadRequested();
+              return false;
+            }
+            return dispatch.call(this, event);
+          };
           const table = new CyberTable({ searchId: "search", columns: [{ key: "value", label: "Event" }] });
           const search = document.createElement("input");
           search.id = "search";
@@ -66,20 +81,31 @@ test("PDF export uses the shipped local module and writes only filtered rows in 
           await exportPDF("Release fixture");
           const pdf = await exportBlob?.text();
           const valid = pdf?.startsWith("%PDF-") && pdf.includes("Included record") && !pdf.includes("Omitted record");
-          document.querySelector("#result").textContent = valid ? "PASS" : document.querySelector("#toast").textContent;
-        })().catch(error => { document.querySelector("#result").textContent = error.message; });
+          if (!valid) return "Unexpected PDF result: " + document.querySelector("#toast").textContent;
+          await download;
+          return "PASS";
+        })().then(report, error => report(error.message));
       </script>`);
     else res.writeHead(404).end();
   });
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const { stdout } = await promisify(execFile)(chromium, [
+  const browser = spawn(chromium, [
     "--headless", "--disable-gpu", "--disable-background-networking", "--disable-component-update",
     "--disable-extensions", "--disable-sync", "--no-first-run", "--no-default-browser-check",
-    "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--virtual-time-budget=6000", "--dump-dom",
+    "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
     "--user-data-dir=" + browserDirectory, `http://127.0.0.1:${server.address().port}/`,
-  ], { windowsHide: true, timeout: 15000 });
-  assert.equal(stdout.match(/<output id="result">([^<]*)<\/output>/)?.[1], "PASS", stdout.slice(0, 500));
-  assert.equal(pdfRequests, 1);
+  ], { windowsHide: true, stdio: "ignore" });
+  const exited = once(browser, "exit");
+  const deadline = setTimeout(() => report("Chromium did not report a PDF result within 45 seconds"), 45000);
+  try {
+    const result = await Promise.race([completed, exited.then(([code, signal]) => `Chromium exited before reporting (${code ?? signal})`)]);
+    assert.equal(result, "PASS");
+    assert.equal(pdfRequests, 1);
+  } finally {
+    clearTimeout(deadline);
+    browser.kill();
+    await exited.catch(() => {});
+  }
 });
