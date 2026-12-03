@@ -1,18 +1,24 @@
-# Threat Management System
+# CTMS — Security Operations Platform
 
-An ongoing security-focused software learning project exploring the organization and management of cybersecurity-related information.
+CTMS helps analysts triage incidents and track the systems and patches involved in their response. The screenshots below show the application using a test database.
 
-## Project status
+## Triage and investigation
 
-This is a work in progress. Development, documentation and security review are ongoing. It is not intended to represent a production-ready security product.
+In **Exposure Atlas**, compare threats by type and severity, select a heatmap cell to inspect its records, and review recent incident activity. Open the incident queue to investigate a specific case.
 
-## Learning objectives
+![Exposure Atlas showing a threat severity heatmap, five open incidents, and recent incident activity](docs/screenshots/exposure-atlas.png)
 
-- Organize information into a structured application.
-- Build foundational software engineering skills.
-- Apply secure development principles and document improvements over time.
+In **Incidents**, filter the queue by severity, status, or date. Select a case to see its affected system, assigned analyst, and recorded activity. Update its status or resolve it from the investigation pane.
 
-Further documentation will be added after the relevant development and review milestones are complete.
+![Incident queue beside the investigation of a critical, open incident on Endpoint Gateway](docs/screenshots/incidents-workspace.png)
+
+Use the **Systems** register to find an affected asset and the **Vulnerabilities** register to review recorded weaknesses. In **Patches**, record which patch was applied to a system, when it was applied, and which analyst applied it.
+
+## Release verification
+
+The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 124 tests passed on the V1.0 application revision, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
+
+Live deployment verification is pending. The hosted deployment checks below cover the operator's public HTTPS origin, reverse proxy, deployed database, and Socket.IO connection.
 
 ## Frontend development
 
