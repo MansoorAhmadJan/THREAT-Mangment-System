@@ -10,6 +10,9 @@ const { Script, runInNewContext } = require("node:vm");
 const page = readFileSync(join(__dirname, "../systems.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
+const shellScript = readFileSync(join(__dirname, "../js/soc-shell.js"), "utf8");
+const registerScript = readFileSync(join(__dirname, "../js/soc-register.js"), "utf8");
 
 test("Systems inline scripts parse, escape text and omit handlers for invalid IDs", () => {
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -50,7 +53,7 @@ function setupSystemsFixture() {
   ];
   const fixture = { marker, entityText, systems, requests: [] };
   window.systemsFixture = fixture;
-  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user"}' } });
+  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user","role":"Admin","token":"fixture"}' } });
   window.API = "fixture/";
   window.authFetch = async (url, options) => {
     if (options?.method) {
@@ -85,6 +88,21 @@ async function checkSystemsFixture() {
   "Stored text did not display literally or created elements or attributes");
   check([1, 2, 3].map(index => tbody.rows[2].cells[index].textContent).join("|") === "|?|?",
     "Missing fields did not render safely");
+  const filterButton = [...document.querySelectorAll("#system-breakdown button")].find(button =>
+    button.querySelector("span").textContent === "Linux");
+  filterButton.click();
+  check(filterButton.getAttribute("aria-pressed") === "true" && tbody.rows.length === 1,
+    "System overview did not filter the inventory");
+  filterButton.click();
+  document.body.dataset.accountRole = "Viewer";
+  check(getComputedStyle(tbody.querySelector(".register-actions")).display === "none" &&
+    getComputedStyle(document.querySelector(".register-heading [data-register-write]")).display === "none",
+    "Viewer saw controls for writing system records");
+  document.body.dataset.accountRole = "Analyst";
+  check(getComputedStyle(tbody.querySelector(".register-actions")).display !== "none" &&
+    getComputedStyle(tbody.querySelector("[data-register-delete]")).display === "none",
+    "Analyst edit and delete visibility did not match the server roles");
+  document.body.dataset.accountRole = "Admin";
   const invalidActions = [...tbody.rows[3].querySelectorAll("button")];
   check(invalidActions.length === 2 && invalidActions.every(button => button.disabled && !button.hasAttribute("onclick")),
     "Invalid ID received an executable action");
@@ -140,6 +158,11 @@ test("Systems renders stored text safely and preserves table workflows in Chromi
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => "<style>" + styles + "</style>")
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => "<style>" + socStyles + "</style>")
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="js/soc-shell.js"></script>', () => "<script>window.logout = () => {}; window.toggleTheme = () => {};\n" + shellScript + "</script>")
+    .replace('<script src="js/soc-register.js"></script>', () => "<script>" + registerScript + "</script>")
+    .replace('<script src="vendor/soc-vendor.js"></script>', "")
     .replace("</head>", () => "<script>(" + setupSystemsFixture + ")();</script></head>")
     .replace('<script src="js/app.js"></script>', () => "<script>" + sharedScript.slice(classStart, classEnd + 2) + "</script>")
     .replace("</body>", () => '<output id="test-result">NOT RUN</output><script>(' + checkSystemsFixture + ')().then(' +

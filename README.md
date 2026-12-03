@@ -16,4 +16,4 @@ Further documentation will be added after the relevant development and review mi
 
 ## Frontend development
 
-From the repository root, run `npm ci` on Node.js 20 or newer. This builds the pinned browser assets used by Dashboard and Incidents into `frontend/vendor/`. Serve the `frontend/` directory on the configured frontend origin and use the existing backend API. Run `npm run build:frontend` after changing the vendor entry point.
+From the repository root, run `npm ci` on Node.js 20 or newer. This builds the pinned browser assets used by the CTMS command center pages into `frontend/vendor/`. Serve the `frontend/` directory on the configured frontend origin and use the existing backend API. Run `npm run build:frontend` after changing the vendor entry point.

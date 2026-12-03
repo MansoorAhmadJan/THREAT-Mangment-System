@@ -16,6 +16,7 @@
   }
 
   const role = account.role;
+  document.body.dataset.accountRole = ["Admin", "Analyst", "Viewer"].includes(role) ? role : "";
   const groups = [
     ["Operations", [
       ["dashboard", "Exposure Atlas", "layout-dashboard"],

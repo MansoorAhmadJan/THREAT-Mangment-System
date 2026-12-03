@@ -26,7 +26,7 @@ window.socVendor = {
 };
 
 window.createSocChart = (element, configuration) => {
-  const { type, data } = configuration;
+  const { type, data, horizontal } = configuration;
   const values = data.datasets[0];
   const colors = Array.isArray(values.backgroundColor) ? values.backgroundColor : undefined;
   const style = getComputedStyle(document.body);
@@ -69,9 +69,15 @@ window.createSocChart = (element, configuration) => {
       type: "value", minInterval: 1, axisLabel: { color: text },
       splitLine: { lineStyle: { color: border } }
     };
+    if (horizontal) {
+      [option.xAxis, option.yAxis] = [option.yAxis, option.xAxis];
+      option.grid.left = 106;
+      option.yAxis.inverse = true;
+      Object.assign(option.yAxis.axisLabel, { width: 92, overflow: "truncate" });
+    }
     option.series = [{
       type, name: values.label ?? "Incidents", data: colors ? values.data.map((value, index) => ({
-        value, itemStyle: { color: colors[index], borderRadius: [5, 5, 0, 0] }
+        value, itemStyle: { color: colors[index], borderRadius: horizontal ? [0, 5, 5, 0] : [5, 5, 0, 0] }
       })) : values.data, smooth: type === "line", barMaxWidth: 48,
       lineStyle: { color: values.borderColor, width: 2 },
       itemStyle: { color: values.borderColor },

@@ -10,6 +10,9 @@ const { Script, runInNewContext } = require("node:vm");
 const page = readFileSync(join(__dirname, "../vulnerabilities.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
+const shellScript = readFileSync(join(__dirname, "../js/soc-shell.js"), "utf8");
+const registerScript = readFileSync(join(__dirname, "../js/soc-register.js"), "utf8");
 
 test("Vulnerabilities inline scripts parse and table text escapes all five sensitive characters", () => {
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -49,7 +52,7 @@ function setupVulnerabilitiesFixture() {
   let loaded;
   const fixture = { text, unexpected, risks, vulnerabilities, requests: [], ready: new Promise(resolve => { loaded = resolve; }) };
   window.vulnerabilitiesFixture = fixture;
-  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user"}' } });
+  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user","role":"Admin","token":"fixture"}' } });
   window.API = "http://localhost:3000/api/";
   window.authFetch = async (url, options) => {
     const path = url.split("/api/")[1];
@@ -61,7 +64,7 @@ function setupVulnerabilitiesFixture() {
     if (path === "systems") return { json: async () => systems };
     throw new Error("Unexpected fixture request");
   };
-  window.Chart = class { constructor() { loaded(); } destroy() {} };
+  window.createSocChart = () => { loaded(); return { destroy() {} }; };
   window.showToast = () => {};
   window.showConfirm = (_message, callback) => { fixture.confirmDeletion = callback; };
 }
@@ -78,6 +81,9 @@ async function checkVulnerabilitiesFixture() {
   const badge = index => tbody.rows[index].cells[3].firstElementChild;
 
   await fixture.ready;
+  check(!document.querySelector('.register-heading [onclick="exportPDF()"]') &&
+    document.querySelector('.register-heading button').textContent === "Export CSV",
+    "The unavailable PDF action should be hidden without removing CSV export");
   check(tbody.rows.length === 15 && tbody.rows[0].cells.length === 5, "Vulnerabilities table layout changed");
   check(tbody.rows[0].cells[1].textContent === text && tbody.rows[0].cells[2].textContent === text,
     "Description or system name did not render literally");
@@ -91,6 +97,13 @@ async function checkVulnerabilitiesFixture() {
   check(badge(5).className === "badge" && badge(5).textContent === unexpected && badge(6).className === "badge",
     "Unexpected risk text changed the badge classes");
   check(document.querySelectorAll("#riskBars .badge").length === 4, "Unexpected risk data added a chart category");
+  const highRisk = [...document.querySelectorAll("#riskBars button")].find(button => button.querySelector("span").textContent === "High");
+  highRisk.click();
+  check(highRisk.getAttribute("aria-pressed") === "true" && tbody.rows.length === 2,
+    "The risk distribution did not filter the findings");
+  highRisk.click();
+  check(highRisk.getAttribute("aria-pressed") === "false" && tbody.rows.length === 15,
+    "Clearing the distribution filter did not restore the findings");
   const [invalidEdit, invalidDelete] = tbody.rows[5].querySelectorAll("button");
   check(invalidEdit.disabled && invalidEdit.getAttribute("onclick") === "editModal(null)" &&
     invalidDelete.disabled && invalidDelete.getAttribute("onclick") === "del(null)", "Invalid IDs entered a row action");
@@ -155,7 +168,11 @@ test("Vulnerabilities safely renders rows and dropdowns and keeps its workflows 
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => `<style>${styles}</style>`)
-    .replace(/<script src="https:\/\/[^\"]+\/chart\.umd\.min\.js"><\/script>/, () => `<script>(${setupVulnerabilitiesFixture.toString()})();</script>`)
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => "<style>" + socStyles + "</style>")
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="js/soc-shell.js"></script>', () => "<script>window.logout = () => {}; window.toggleTheme = () => {};\n" + shellScript + "</script>")
+    .replace('<script src="js/soc-register.js"></script>', () => "<script>" + registerScript + "</script>")
+    .replace('<script src="vendor/soc-vendor.js"></script>', () => "<script>(" + setupVulnerabilitiesFixture.toString() + ")();</script>")
     .replace('<script src="js/app.js"></script>', () => `<script>${sharedScript.slice(classStart, classEnd + 2)}</script>`)
     .replace("</body>", () => `<output id="test-result">NOT RUN</output><script>
       (${checkVulnerabilitiesFixture.toString()})().then(

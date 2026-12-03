@@ -10,6 +10,9 @@ const { Script, runInNewContext } = require("node:vm");
 const page = readFileSync(join(__dirname, "../patches.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
+const shellScript = readFileSync(join(__dirname, "../js/soc-shell.js"), "utf8");
+const registerScript = readFileSync(join(__dirname, "../js/soc-register.js"), "utf8");
 
 test("Patches inline scripts parse and table text escapes all five sensitive characters", () => {
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -53,7 +56,7 @@ function setupPatchesFixture() {
   let loaded;
   const fixture = { label, optionLabel, entityText, patches, requests: [], ready: new Promise(resolve => { loaded = resolve; }) };
   window.patchesFixture = fixture;
-  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user"}' } });
+  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user","role":"Admin","token":"fixture"}' } });
   window.API = "http://localhost:3000/api/";
   window.authFetch = async (url, options) => {
     const path = url.split("/api/")[1];
@@ -64,9 +67,10 @@ function setupPatchesFixture() {
     if (!Object.hasOwn(api, path)) throw new Error("Unexpected fixture request");
     return { json: async () => api[path] };
   };
-  window.Chart = class {
-    constructor(_canvas, config) { fixture.chartData = config.data; loaded(); }
-    destroy() {}
+  window.createSocChart = (_canvas, config) => {
+    fixture.chartData = config.data;
+    loaded();
+    return { destroy() {} };
   };
   window.showToast = () => {};
   window.showConfirm = (_message, callback) => { fixture.confirmDeletion = callback; };
@@ -95,11 +99,21 @@ async function checkPatchesFixture() {
     cells[4].textContent === `Analyst ${label}` && !tbody.querySelector(unwantedMarkup),
   "Stored patch fields created markup or did not display literally");
   check(tbody.rows[1].cells[2].textContent === entityText, "Entity-looking content did not round-trip as literal text");
+  check(cells[3].textContent === "22 Nov 2026" && cells[3].querySelector("time").dateTime === "2026-11-22" &&
+    tbody.rows[1].cells[3].textContent === "20 Nov 2026", "Patch dates did not use one readable calendar format");
   check([1, 2, 3, 4].map(index => tbody.rows[2].cells[index].textContent).join("|") === "?|||?",
     "Missing fields did not render safely");
   const { labels, datasets } = fixture.chartData;
   check(labels.includes(`System ${label}`) && datasets[0].data[labels.indexOf("__proto__")] === 1,
     "Stored chart labels or numeric counts changed");
+  const ranking = document.getElementById("patch-breakdown");
+  const systemButton = [...ranking.querySelectorAll("button")].find(button =>
+    button.querySelector("span").textContent === `System ${label}`);
+  check(systemButton && !ranking.querySelector(unwantedMarkup), "Patch breakdown did not render the system name safely");
+  systemButton.click();
+  check(systemButton.getAttribute("aria-pressed") === "true" && tbody.rows.length === 1 &&
+    tbody.rows[0].cells[0].textContent === "1", "The system ranking did not filter the ledger");
+  systemButton.click();
 
   const [invalidEdit, invalidDelete] = tbody.rows[3].querySelectorAll("button");
   check(invalidEdit.disabled && invalidEdit.getAttribute("onclick") === "editModal(null)" &&
@@ -175,7 +189,11 @@ test("Patches safely renders rows and dropdowns and preserves workflows in Chrom
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => `<style>${styles}</style>`)
-    .replace(/<script src="https:\/\/[^\"]+\/chart\.umd\.min\.js"><\/script>/, () => `<script>(${setupPatchesFixture.toString()})();</script>`)
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => "<style>" + socStyles + "</style>")
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="js/soc-shell.js"></script>', () => "<script>window.logout = () => {}; window.toggleTheme = () => {};\n" + shellScript + "</script>")
+    .replace('<script src="js/soc-register.js"></script>', () => "<script>" + registerScript + "</script>")
+    .replace('<script src="vendor/soc-vendor.js"></script>', () => "<script>(" + setupPatchesFixture.toString() + ")();</script>")
     .replace('<script src="js/app.js"></script>', () => `<script>${sharedScript.slice(classStart, classEnd + 2)}</script>`)
     .replace("</body>", () => `<output id="test-result">NOT RUN</output><script>
       (${checkPatchesFixture.toString()})().then(
