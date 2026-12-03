@@ -391,6 +391,10 @@
 }
 
 .soc-header-brand { color: var(--text); font-size: 14px; font-weight: 700; letter-spacing: .09em; }
+.soc-header-product { color: var(--subtext); font-weight: 500; letter-spacing: 0; }
+@media (max-width: 1050px) {
+  .soc-header-product { display: none; }
+}
 .soc-app :is(h2,h3) { font-weight: 600; }
 .atlas-heading { margin-bottom: 16px; }
 .atlas-heading h1 { font-size: clamp(32px, 4vw, 49px); font-weight: 500; }
@@ -603,6 +607,80 @@
   .risk-triage .register-chart { height: 85px; }
   .register-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .threat-catalog .register-filters label:first-child { grid-column: 1 / -1; }
+}
+
+.soc-admin:not([data-account-role="Admin"]) [data-account-admin],
+.soc-admin:not([data-account-role="Admin"]):not([data-account-role="Analyst"]) [data-audit-reader] { display: none !important; }
+.admin-overline,
+.soc-page-heading p.admin-overline {
+  margin: 0 0 6px;
+  color: var(--cyan);
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.analyst-directory { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .31fr); gap: 0 17px; }
+.analyst-directory .register-insight { border-top: 1px solid var(--border); }
+.analyst-directory .register-filters { grid-template-columns: minmax(130px, 320px) minmax(120px, 225px); }
+.admin-identity { display: flex; align-items: center; gap: 8px; }
+.admin-identity strong { overflow-wrap: anywhere; }
+.soc-admin .register-table td:has(.admin-identity) { min-width: 155px; }
+.admin-avatar { border: 1px solid var(--border); }
+.account-overview { display: grid; grid-template-columns: minmax(160px, .8fr) minmax(0, 1.25fr); gap: 12px;
+  align-items: center; border-left: 0; padding: 7px 0 17px; }
+.account-overview .register-breakdown { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); margin-top: 0; }
+.account-overview .register-breakdown-button { min-height: 41px; }
+.user-directory .register-filters { grid-template-columns: minmax(140px, 310px) repeat(2, minmax(105px, 150px)); }
+.user-directory .register-table { min-width: 780px; }
+.audit-register .register-filters { grid-template-columns: minmax(130px, 320px) repeat(3, minmax(100px, 180px)); }
+.audit-timestamp { font: 12px/1.45 var(--mono); white-space: nowrap; }
+.soc-admin .modal-title { font-weight: 600; }
+
+@media (max-width: 780px) {
+  .analyst-directory, .account-overview { grid-template-columns: minmax(0, 1fr); }
+  .analyst-directory .register-insight { grid-row: 1; padding-top: 9px; }
+  .analyst-directory .register-breakdown { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
+  .analyst-directory .register-filters, .user-directory .register-filters, .audit-register .register-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .user-directory .register-filters label:first-child { grid-column: 1 / -1; }
+}
+
+.soc-signin { display: flex; flex-direction: column; height: 100dvh !important; }
+.signin-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px clamp(14px, 4vw, 54px);
+  background: var(--soc-sidebar); border-bottom: 1px solid var(--border); }
+.signin-wordmark { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.signin-wordmark strong { font-size: 15px; letter-spacing: .06em; }
+.signin-product { color: var(--subtext); font-size: 13px; }
+.signin-header button { flex: none; }
+.signin-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .82fr); align-items: center;
+  gap: clamp(24px, 5vw, 72px); width: min(920px, 100%); margin-inline: auto; padding: clamp(24px, 5vh, 64px) clamp(16px, 4vw, 44px);
+  flex: 1; overflow: auto; }
+.signin-intro { align-self: center; }
+.signin-brand-name { color: var(--text); font-size: clamp(50px, 9vw, 104px); line-height: 1.05; letter-spacing: -.065em; font-weight: 600; }
+.signin-intro > p:last-child { margin-top: 15px; color: var(--subtext); max-width: 270px; font-size: 15px; }
+.signin-panel { border: 1px solid var(--border); background: var(--panel); border-radius: 10px; padding: clamp(20px, 3vw, 32px); }
+.signin-panel h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.025em; }
+.signin-panel > p { margin: 6px 0 20px; color: var(--subtext); }
+.signin-panel label { display: block; margin: 14px 0 6px; color: var(--text); font-size: 13px; font-weight: 600; }
+.signin-panel input { display: block; width: 100%; min-height: 44px; padding: 8px 10px;
+  border: 1px solid var(--control-border); border-radius: 6px; background: var(--input-bg); color: var(--text); }
+.signin-password-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.signin-password-field button { min-width: 62px; min-height: 44px; }
+.signin-panel button[type="submit"] { width: 100%; min-height: 44px; margin-top: 20px; }
+.signin-panel #err, .signin-panel #logoutStatus { margin-top: 11px; padding: 8px 9px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; }
+.signin-panel #err { color: var(--red); }
+.signin-panel #logoutStatus { color: var(--green); }
+.signin-panel #logoutStatus[data-result="local"] { color: var(--warning); }
+@media (max-width: 650px) {
+  .signin-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-content: start; gap: 20px; max-width: 470px; padding-block-start: clamp(22px, 4vh, 36px); }
+  .signin-intro > p:last-child { margin-top: 7px; }
+}
+@media (max-width: 460px) {
+  .signin-wordmark { gap: 6px; }
+  .signin-wordmark .soc-brand-mark { width: 32px; height: 32px; }
+  .signin-product { display: block; font-size: 11px; }
+  .signin-header button { padding-inline: 7px; font-size: 12px; }
 }
 
 @media (max-width: 390px) {

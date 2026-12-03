@@ -10,6 +10,9 @@ const { Script } = require("node:vm");
 const page = readFileSync(join(__dirname, "../analyst.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
+const shellScript = readFileSync(join(__dirname, "../js/soc-shell.js"), "utf8");
+const registerScript = readFileSync(join(__dirname, "../js/soc-register.js"), "utf8");
 
 function setupAnalystFixture() {
   // Use inert markup markers so the fixture never depends on executing injected code.
@@ -27,7 +30,7 @@ function setupAnalystFixture() {
   const fixture = { analysts, name, escapedLookingName, specialization, invalidIds, writes: [] };
   window.analystFixture = fixture;
   Object.defineProperty(window, "localStorage", {
-    value: { getItem: key => key === "cy_user" ? '{"username":"Fixture user","role":"Admin"}' : null },
+    value: { getItem: key => key === "cy_user" ? '{"username":"Fixture user","role":"Admin","token":"fixture"}' : null },
   });
   window.API = "fixture/";
   window.authFetch = async (url, options) => {
@@ -86,7 +89,7 @@ async function checkAnalystFixture() {
   check(modal.classList.contains("active") && field("editId").value === "1" &&
     field("f1").value === name && field("f2").value === "Forensics", "Edit selected the wrong analyst or values");
   await save();
-  document.querySelector(".page-header-right .btn:not(.btn-export)").click();
+  document.querySelector("#register-create").click();
   check(modal.classList.contains("active") && field("editId").value === "" && field("f1").value === "",
     "Add Analyst did not clear edit fields");
   field("f1").value = "New analyst";
@@ -123,6 +126,11 @@ test("Analysts renders stored text safely and preserves table workflows in Chrom
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => "<style>" + styles + "</style>")
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => "<style>" + socStyles + "</style>")
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="vendor/soc-vendor.js"></script>', "")
+    .replace('<script src="js/soc-shell.js"></script>', () => "<script>window.logout = () => {}; window.toggleTheme = () => {};\n" + shellScript + "</script>")
+    .replace('<script src="js/soc-register.js"></script>', () => "<script>" + registerScript + "</script>")
     .replace("</head>", () => "<script>(" + setupAnalystFixture + ")();</script></head>")
     .replace('<script src="js/app.js"></script>', () => "<script>" + sharedScript.slice(classStart, classEnd + 2) + "</script>")
     .replace("</body>", () => '<output id="test-result">NOT RUN</output><script>(' + checkAnalystFixture + ')().then(' +

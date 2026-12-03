@@ -44,9 +44,9 @@
     </div>`).join("");
 
   sidebar.innerHTML = `
-    <a class="soc-brand" href="dashboard.html" aria-label="CTMS Exposure Atlas">
+    <a class="soc-brand" href="dashboard.html" aria-label="CTMS — Security Operations Platform, Exposure Atlas">
       <span class="soc-brand-mark" aria-hidden="true"><i data-lucide="shield-check"></i></span>
-      <span><strong>CTMS</strong><small>Security Operations</small></span>
+      <span><strong>CTMS</strong><small>Security Operations Platform</small></span>
     </a>
     <button class="soc-icon-button soc-nav-close" type="button" aria-label="Close navigation"><i data-lucide="x"></i></button>
     <nav aria-label="Primary navigation">${links}</nav>
@@ -55,7 +55,7 @@
   header.innerHTML = `
     <div class="soc-header-location">
       <button class="soc-icon-button soc-nav-toggle" type="button" aria-controls="soc-sidebar" aria-expanded="false" aria-label="Open navigation"><i data-lucide="menu"></i></button>
-      <span class="soc-header-brand">CTMS</span><span class="soc-header-slash" aria-hidden="true">/</span><strong id="soc-location"></strong>
+      <span class="soc-header-brand">CTMS<span class="soc-header-product"> — Security Operations Platform</span></span><span class="soc-header-slash" aria-hidden="true">/</span><strong id="soc-location"></strong>
     </div>
     <div class="soc-header-actions">
     <button type="button" class="soc-button soc-command-trigger" aria-label="Open command palette"><i data-lucide="search"></i><span>Go to page</span><kbd>Ctrl K</kbd></button>

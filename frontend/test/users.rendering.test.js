@@ -10,6 +10,9 @@ const { Script } = require("node:vm");
 const page = readFileSync(join(__dirname, "../users.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
+const shellScript = readFileSync(join(__dirname, "../js/soc-shell.js"), "utf8");
+const registerScript = readFileSync(join(__dirname, "../js/soc-register.js"), "utf8");
 
 function setupUsersFixture() {
   // Inert markup markers detect unintended HTML parsing without executing code.
@@ -30,7 +33,7 @@ function setupUsersFixture() {
   const fixture = { users, username, email, role, created, entityName, invalidIds, writes: [] };
   window.usersFixture = fixture;
   Object.defineProperty(window, "localStorage", {
-    value: { getItem: key => key === "cy_user" ? '{"username":"Fixture user","role":"Admin"}' : null },
+    value: { getItem: key => key === "cy_user" ? '{"username":"Fixture user","role":"Admin","token":"fixture"}' : null },
   });
   window.API = "fixture/";
   window.authFetch = async (url, options) => {
@@ -89,6 +92,11 @@ async function checkUsersFixture() {
   check(first.cells[4].textContent === "Active" && fourth.cells[4].textContent === "Disabled" &&
     !first.querySelector('[data-user-action="disable"]').disabled &&
     fourth.querySelector('[data-user-action="disable"]').disabled, "Account status and disable controls did not match");
+  const disabledFilter = document.querySelector("#account-breakdown .badge-critical").closest("button");
+  disabledFilter.click();
+  check(disabledFilter.getAttribute("aria-pressed") === "true" && tbody.rows.length === 1 &&
+    tbody.rows[0].cells[4].textContent === "Disabled", "Account summary did not filter disabled accounts");
+  disabledFilter.click();
   fourth.querySelector('[data-user-action="disable"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
   for (const row of [...tbody.rows].slice(4, 4 + invalidIds.length)) {
@@ -142,6 +150,12 @@ async function checkUsersFixture() {
   await savePassword();
   check(!pwModal.classList.contains("active") && !field("currentPw").value && !field("newPw").value &&
     !field("confirmPw").value, "Saving should close the dialog and clear all password fields");
+  action("password").focus();
+  action("password").click();
+  field("currentPw").value = "unsaved-fixture-password";
+  field("currentPw").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  check(!pwModal.classList.contains("active") && !field("currentPw").value &&
+    document.activeElement === action("password"), "Escape did not clear the credential and return focus");
   filter("searchBox", "", "input");
 
   action("disable").click();
@@ -155,7 +169,7 @@ async function checkUsersFixture() {
   check(modal.classList.contains("active") && field("editId").value === "1" && field("f1").value === username &&
     field("f2").value === "fixture@example.test" && field("f4").value === "Admin", "Edit did not prefill the correct record");
   await save();
-  document.querySelector(".page-header-right .btn:not(.btn-export)").click();
+  document.querySelector("#register-create").click();
   check(modal.classList.contains("active") && field("editId").value === "" && field("f1").value === "", "Add did not clear edit fields");
   field("f1").value = "New user";
   field("f2").value = "new@example.test";
@@ -211,6 +225,11 @@ test("Users renders stored text safely and preserves management actions in Chrom
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => "<style>" + styles + "</style>")
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => "<style>" + socStyles + "</style>")
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="vendor/soc-vendor.js"></script>', "")
+    .replace('<script src="js/soc-shell.js"></script>', () => "<script>window.logout = () => {}; window.toggleTheme = () => {};\n" + shellScript + "</script>")
+    .replace('<script src="js/soc-register.js"></script>', () => "<script>" + registerScript + "</script>")
     .replace("</head>", () => "<script>(" + setupUsersFixture + ")();</script></head>")
     .replace('<script src="js/app.js"></script>', () => "<script>" + sharedScript.slice(classStart, classEnd + 2) + "</script>")
     .replace("</body>", () => '<output id="test-result">NOT RUN</output><script>(' + checkUsersFixture + ')().then(' +

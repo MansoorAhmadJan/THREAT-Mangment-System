@@ -79,6 +79,86 @@ function loginNotice(sessionStorage) {
   return status;
 }
 
+function signInFixture(fetch) {
+  const localStorage = storage();
+  const location = {};
+  const form = { setAttribute() {}, removeAttribute() {} };
+  const attributes = new Map();
+  let togglePassword;
+  let initialize;
+  const fields = {
+    username: { value: " fixture " },
+    password: { type: "password", value: " password with spaces " },
+    err: {},
+    signinSubmit: { disabled: false },
+    signinTheme: { addEventListener() {} },
+    loginForm: { addEventListener() {} },
+    signinPasswordToggle: {
+      firstElementChild: { textContent: "Show" },
+      setAttribute: (name, value) => attributes.set(name, value),
+      addEventListener: (_type, callback) => { togglePassword = callback; },
+    },
+  };
+  const context = createContext({
+    fetch, localStorage, sessionStorage: storage(),
+    document: {
+      body: { classList: { toggle() {}, contains: () => false } },
+      getElementById: id => fields[id],
+      addEventListener: (_type, callback) => { initialize = callback; },
+    },
+    window: { location },
+  });
+  loginScript.runInContext(context);
+  initialize();
+  return {
+    localStorage, location, fields, attributes, togglePassword,
+    submit: () => context.login({ currentTarget: form, preventDefault() {} }),
+  };
+}
+
+test("password visibility toggles the input and accessible state without submitting or changing the password", () => {
+  const { fields, attributes, togglePassword } = signInFixture(() => assert.fail("Unexpected sign-in"));
+  assert.equal(fields.password.type, "password");
+  togglePassword();
+  assert.equal(fields.password.type, "text");
+  assert.equal(attributes.get("aria-pressed"), "true");
+  assert.equal(fields.signinPasswordToggle.firstElementChild.textContent, "Hide");
+  togglePassword();
+  assert.equal(fields.password.type, "password");
+  assert.equal(attributes.get("aria-pressed"), "false");
+  assert.equal(fields.signinPasswordToggle.firstElementChild.textContent, "Show");
+  assert.equal(fields.password.value, " password with spaces ");
+});
+
+test("sign-in waits for a successful server session before redirecting", async () => {
+  let respond;
+  const pending = new Promise(resolve => { respond = resolve; });
+  const requests = [];
+  const fixture = signInFixture((url, options) => { requests.push({ url, options }); return pending; });
+  const first = fixture.submit();
+  await fixture.submit();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "http://localhost:3000/api/auth/login");
+  assert.equal(requests[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[0].options.body), { username: "fixture", password: " password with spaces " });
+  assert.equal(fixture.localStorage.getItem("cy_user"), null);
+  const session = { success: true, token, username: "fixture", role: "Viewer" };
+  respond({ ok: true, json: async () => session });
+  await first;
+  assert.deepEqual(JSON.parse(fixture.localStorage.getItem("cy_user")), session);
+  assert.equal(fixture.location.href, "dashboard.html");
+});
+
+test("sign-in displays rejection and leaves the browser signed out", async () => {
+  const fixture = signInFixture(async () => ({ ok: false, json: async () => ({ error: "Wrong username or password" }) }));
+  await fixture.submit();
+  assert.equal(fixture.fields.err.textContent, "Wrong username or password");
+  assert.equal(fixture.fields.err.hidden, false);
+  assert.equal(fixture.fields.signinSubmit.disabled, false);
+  assert.equal(fixture.localStorage.getItem("cy_user"), null);
+  assert.equal(fixture.location.href, undefined);
+});
+
 test("logout clears local data and closes the socket before confirmed revocation", async () => {
   const response = Promise.withResolvers();
   const fixture = browser(() => response.promise);

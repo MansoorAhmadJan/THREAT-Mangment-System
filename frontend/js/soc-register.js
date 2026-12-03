@@ -21,13 +21,14 @@ const socRegister = (() => {
     return response;
   }
 
-  async function load(table, endpoint, summarize) {
+  async function load(table, endpoint, summarize = () => {}, prepare = records => records) {
     const status = element("register-status");
     try {
       const records = await request(endpoint).then(response => response.json());
       if (!Array.isArray(records)) throw new Error("Invalid register response");
-      table.load(records);
-      summarize(records);
+      const prepared = prepare(records);
+      table.load(prepared);
+      summarize(prepared);
       status.hidden = true;
     } catch {
       status.textContent = "Unable to load records. Refresh the page to try again.";
@@ -79,6 +80,21 @@ const socRegister = (() => {
     select.addEventListener("change", sync);
   }
 
+  function summarizeOptions(id, records, key) {
+    const counts = new Map();
+    for (const record of records) {
+      const value = record[key];
+      if (typeof value === "string" && value) counts.set(value, (counts.get(value) || 0) + 1);
+    }
+    const entries = [...counts].sort(([a], [b]) => a.localeCompare(b));
+    const select = element(id);
+    const selected = select.value;
+    select.replaceChildren(select.options[0], ...entries.map(([label]) => new Option(label, label)));
+    select.value = counts.has(selected) ? selected : "";
+    if (select.value !== selected) select.dispatchEvent(new Event("change"));
+    return entries;
+  }
+
   function chart(id, type, labels, counts, colors, extra = {}) {
     const target = element(id);
     chartById.get(id)?.destroy();
@@ -103,31 +119,37 @@ const socRegister = (() => {
     filterBreakdown(breakdown, filter, labels.map(label => [label, label, counts.get(label), severity.get(label)[0]]));
   }
 
-  function openDialog() {
+  function openDialog(dialog = modal, onCancel = () => closeDialog(dialog)) {
     dialogTrigger = document.activeElement;
-    modal.classList.add("active");
-    modal.querySelector("input:not([type=hidden]), select, textarea")?.focus();
+    activeEditor = dialog;
+    cancelEditor = onCancel;
+    dialog.classList.add("active");
+    dialog.querySelector("input:not([type=hidden]), select, textarea")?.focus();
   }
 
-  function closeDialog() {
-    modal.classList.remove("active");
+  function closeDialog(dialog = modal) {
+    dialog.classList.remove("active");
+    if (activeEditor === dialog) {
+      activeEditor = undefined;
+      cancelEditor = undefined;
+    }
     dialogTrigger?.focus();
   }
 
   const modal = element("modal");
   const confirmation = element("confirmOverlay");
-  let dialogTrigger;
-  function confirmDelete(message, callback) {
+  let dialogTrigger, activeEditor, cancelEditor;
+  function confirmDelete(message, callback, title) {
     dialogTrigger = document.activeElement;
-    showConfirm(message, callback);
+    showConfirm(message, callback, title);
     confirmation.querySelector("button")?.focus();
   }
-  confirmation.querySelector(".confirm-btns").addEventListener("click", () => dialogTrigger?.focus());
+  confirmation?.querySelector(".confirm-btns").addEventListener("click", () => dialogTrigger?.focus());
   document.addEventListener("keydown", event => {
-    const dialog = [confirmation, modal].find(overlay => overlay.classList.contains("active"));
+    const dialog = confirmation?.classList.contains("active") ? confirmation : activeEditor;
     if (!dialog) return;
     if (event.key === "Escape") {
-      if (dialog === modal) closeDialog();
+      if (dialog === activeEditor) cancelEditor();
       else {
         confirmNo();
         dialogTrigger?.focus();
@@ -135,7 +157,7 @@ const socRegister = (() => {
       event.preventDefault();
     } else if (event.key === "Tab") {
       const fields = [...dialog.querySelectorAll("input:not([type=hidden]), select, textarea, button")]
-        .filter(field => !field.disabled);
+        .filter(field => !field.disabled && field.getClientRects().length);
       const first = fields[0];
       const last = fields.at(-1);
       if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
@@ -145,5 +167,5 @@ const socRegister = (() => {
     }
   }, true);
 
-  return { load, request, mutate, filterBreakdown, chart, severitySummary, openDialog, closeDialog, confirmDelete };
+  return { load, request, mutate, filterBreakdown, summarizeOptions, chart, severitySummary, openDialog, closeDialog, confirmDelete };
 })();

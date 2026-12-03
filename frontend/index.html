@@ -1,88 +1,138 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>CyberSec | Login</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0;}
-body{background:#0a0e1a;display:flex;align-items:center;
-justify-content:center;min-height:100vh;
-font-family:"Courier New",monospace;}
-.box{width:400px;background:#0d1b2e;border:1px solid #00d4ff;
-border-radius:10px;padding:40px;}
-.logo{text-align:center;color:#00d4ff;font-size:28px;
-font-weight:bold;letter-spacing:4px;margin-bottom:4px;}
-.sub{text-align:center;color:#8899aa;font-size:10px;
-letter-spacing:2px;margin-bottom:32px;}
-label{display:block;font-size:11px;color:#8899aa;
-letter-spacing:1px;margin-bottom:6px;}
-input{width:100%;background:#0a0e1a;border:1px solid #1a3a5c;
-color:#e0e6f0;padding:10px 12px;font-family:"Courier New",monospace;
-font-size:13px;border-radius:4px;outline:none;margin-bottom:16px;}
-input:focus{border-color:#00d4ff;}
-.lbtn{width:100%;padding:12px;background:#00d4ff;color:#0a0e1a;
-border:none;cursor:pointer;font-family:"Courier New",monospace;
-font-size:14px;letter-spacing:2px;border-radius:4px;font-weight:bold;}
-.lbtn:hover{opacity:.85;}
-#err{color:#ff3e6c;font-size:12px;text-align:center;margin-top:12px;}
-#logoutStatus{color:#e0e6f0;font-size:12px;line-height:1.5;margin-bottom:16px;}
-#logoutStatus[data-result="local"]{color:#ffbf73;}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in | CTMS — Security Operations Platform</title>
+  <link rel="stylesheet" href="css/cyber.css">
+  <link rel="stylesheet" href="vendor/soc-vendor.css">
+  <link rel="stylesheet" href="css/soc.css">
 </head>
-<body>
-<div class="box">
-<div class="logo">CYBERSEC</div>
-<div class="sub">THREAT MANAGEMENT SYSTEM</div>
-<div id="logoutStatus" role="status" hidden></div>
-<label>USERNAME</label>
-<input type="text" id="username" placeholder="Enter username"/>
-<label>PASSWORD</label>
-<input type="password" id="password" placeholder="Enter password"/>
-<button class="lbtn" onclick="login()">LOGIN</button>
-<div id="err"></div>
-</div>
-<script>
+<body class="soc-app soc-signin">
+  <header class="signin-header">
+    <div class="signin-wordmark">
+      <span class="soc-brand-mark" aria-hidden="true"><i data-lucide="shield-check"></i></span>
+      <span><strong>CTMS</strong><span class="signin-product"> — Security Operations Platform</span></span>
+    </div>
+    <button class="soc-button" id="signinTheme" type="button">Use light theme</button>
+  </header>
+  <main class="signin-main">
+    <div class="signin-intro">
+      <p class="admin-overline">Security Operations Platform</p>
+      <p class="signin-brand-name">CTMS</p>
+      <p>Threats, incidents, and systems in one workspace.</p>
+    </div>
+    <section class="signin-panel" aria-labelledby="signin-title">
+      <h1 id="signin-title">Sign in</h1>
+      <p>Use your CTMS account to continue.</p>
+      <div id="logoutStatus" role="status" hidden></div>
+      <form id="loginForm">
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label for="password">Password</label>
+        <div class="signin-password-field">
+          <input type="password" id="password" name="password" autocomplete="current-password" required>
+          <button class="soc-button" id="signinPasswordToggle" type="button" aria-label="Show password" aria-controls="password" aria-pressed="false">
+            <span aria-hidden="true">Show</span>
+          </button>
+        </div>
+        <p id="err" role="alert" hidden></p>
+        <button class="soc-button soc-primary" id="signinSubmit" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+  <script src="vendor/soc-vendor.js"></script>
+  <script>
 (function showLogoutResult(){
   let result;
-  try{
-    result=sessionStorage.getItem("cy_logout_result");
+  try {
+    result = sessionStorage.getItem("cy_logout_result");
     sessionStorage.removeItem("cy_logout_result");
   } catch { return; }
-  if(result!=="revoked" && result!=="local") return;
+  if (result !== "revoked" && result !== "local") return;
 
-  const status=document.getElementById("logoutStatus");
-  status.dataset.result=result;
-  status.textContent=result==="revoked"
+  const status = document.getElementById("logoutStatus");
+  status.dataset.result = result;
+  status.textContent = result === "revoked"
     ? "Signed out. The server confirmed this session is no longer active."
     : "Signed out on this browser only. Server revocation could not be confirmed.";
-  status.hidden=false;
+  status.hidden = false;
 })();
 
-async function login(){
-  const username=document.getElementById("username").value.trim();
-  const password=document.getElementById("password").value.trim();
-  if(!username||!password){
-    document.getElementById("err").textContent="Please enter username and password";
+async function login(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = document.getElementById("signinSubmit");
+  if (submit.disabled) return;
+
+  const error = document.getElementById("err");
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("password").value;
+  function showError(message) {
+    error.textContent = message;
+    error.hidden = false;
+  }
+  if (!username || !password) {
+    showError("Enter your username and password.");
     return;
   }
-  try{
-    const res=await fetch("http://localhost:3000/api/auth/login",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({username,password})
+
+  error.hidden = true;
+  submit.disabled = true;
+  submit.textContent = "Signing in…";
+  form.setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch("http://localhost:3000/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password })
     });
-    const data=await res.json();
-    if(data.success){
-      localStorage.setItem("cy_user",JSON.stringify(data));
-      window.location.href="dashboard.html";
-    } else {
-      document.getElementById("err").textContent="Error: "+data.error;
+    const data = await response.json();
+    if (!response.ok || data?.success !== true || typeof data.token !== "string" || !data.token) {
+      showError(typeof data?.error === "string" ? data.error : "Sign-in was unsuccessful.");
+      return;
     }
-  } catch(e){
-    document.getElementById("err").textContent="Cannot connect to server!";
+    try {
+      localStorage.setItem("cy_user", JSON.stringify(data));
+    } catch {
+      showError("Your browser could not save the sign-in session.");
+      return;
+    }
+    window.location.href = "dashboard.html";
+  } catch {
+    showError("Unable to connect to CTMS. Check your connection and try again.");
+  } finally {
+    form.removeAttribute("aria-busy");
+    submit.disabled = false;
+    submit.textContent = "Sign in";
   }
 }
-document.addEventListener("keydown",e=>{if(e.key==="Enter")login();});
-</script>
+
+document.addEventListener("DOMContentLoaded", () => {
+  const theme = document.getElementById("signinTheme");
+  try {
+    document.body.classList.toggle("light-mode", localStorage.getItem("cy_theme") === "light");
+  } catch { /* Keep the default theme when browser storage is unavailable. */ }
+  const labelTheme = () => {
+    theme.textContent = document.body.classList.contains("light-mode") ? "Use dark theme" : "Use light theme";
+  };
+  labelTheme();
+  theme.addEventListener("click", () => {
+    const light = document.body.classList.toggle("light-mode");
+    try { localStorage.setItem("cy_theme", light ? "light" : "dark"); } catch { /* The theme still applies. */ }
+    labelTheme();
+  });
+  const password = document.getElementById("password");
+  const toggle = document.getElementById("signinPasswordToggle");
+  toggle.addEventListener("click", () => {
+    const show = password.type === "password";
+    password.type = show ? "text" : "password";
+    toggle.setAttribute("aria-pressed", String(show));
+    toggle.firstElementChild.textContent = show ? "Hide" : "Show";
+  });
+  document.getElementById("loginForm").addEventListener("submit", login);
+  window.socVendor?.renderIcons();
+});
+  </script>
 </body>
 </html>
