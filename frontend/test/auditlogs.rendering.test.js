@@ -10,6 +10,9 @@ const { Script } = require("node:vm");
 const page = readFileSync(join(__dirname, "../auditlogs.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
+const shellScript = readFileSync(join(__dirname, "../js/soc-shell.js"), "utf8");
+const registerScript = readFileSync(join(__dirname, "../js/soc-register.js"), "utf8");
 
 function setupAuditLogsFixture() {
   // Inert markers let the test detect HTML parsing without executing injected code.
@@ -19,16 +22,18 @@ function setupAuditLogsFixture() {
     { log_id: marker, action: "Action " + marker, performed_by_username: "Find actor " + marker, log_time: marker },
     { log_id: 2, action: entityText, performed_by_username: entityText, description: "Hidden description " + marker },
     { log_id: 3, action: null, performed_by_username: null },
-    { log_id: 4, action: "INSERT", performed_by_username: "First actor", log_time: "2026-11-22T10:00:00Z" },
+    { log_id: 4, action: "INSERT", performed_by_username: "First actor", log_time: "2026-11-22T15:30:00+05:30" },
     { log_id: 5, action: "DELETE", performed_by_username: "Second actor", log_time: "2026-11-22T11:00:00Z" },
     ...Array.from({ length: 17 }, (_, index) => ({
-      log_id: index + 6, action: "UPDATE", performed_by_username: "Fixture actor", log_time: "2026-11-20T10:00:00Z",
+      log_id: index + 6, action: "UPDATE", performed_by_username: "Fixture actor",
+      log_time: ["2026-11-23T05:29:59.999+05:30", "2026-11-22T19:00:00-05:00", "2026-11-22T05:29:59+05:30"][index] ??
+        "2026-11-20T10:00:00Z",
     })),
   ];
   const fixture = { logs, marker, entityText, exports: [] };
   window.auditLogsFixture = fixture;
   Object.defineProperty(window, "localStorage", {
-    value: { getItem: key => key === "cy_user" ? '{"username":"Fixture user","role":"Admin"}' : null },
+    value: { getItem: key => key === "cy_user" ? '{"username":"Fixture user","role":"Admin","token":"fixture"}' : null },
   });
   window.API = "fixture/";
   window.authFetch = async url => {
@@ -58,6 +63,9 @@ async function checkAuditLogsFixture() {
   check(rowText(1).join("|") === ["2", entityText, entityText, ""].join("|"),
     "Entity-looking data changed or a hidden field was displayed");
   check(rowText(2).join("|") === "3||system|", "Missing audit fields did not render safely");
+  const recordedAt = tbody.rows[3].querySelector("time");
+  check(recordedAt?.textContent === "22 Nov 2026, 10:00:00" && recordedAt.dateTime === "2026-11-22T10:00:00.000Z" &&
+    recordedAt.title === logs[3].log_time, "Audit time did not display the original instant in UTC");
 
   document.querySelector("#pagination button:last-of-type").click();
   check(tbody.rows.length === 2 && rowText(0)[0] === String(logs[20].log_id), "Pagination skipped or repeated records");
@@ -70,13 +78,18 @@ async function checkAuditLogsFixture() {
 
   filter("dateFrom", "2026-11-22", "change");
   filter("dateTo", "2026-11-22", "change");
-  check(tbody.rows.length === 2 && rowText(0)[0] === "4" && rowText(1)[0] === "5",
-    "Date filters did not keep the expected records");
-  document.querySelector('th[data-col="action"]').click();
+  check(tbody.rows.length === 3 && rowText(0)[0] === "4" && rowText(1)[0] === "5" && rowText(2)[0] === "6",
+    "Date filters did not keep the full UTC day or used the source offset's date");
+  check(tbody.rows[2].querySelector("time").dateTime === "2026-11-22T23:59:59.999Z", "The end-of-day event was displayed with the wrong instant");
+  document.querySelector('th[data-col="action"] button').click();
   check(rowText(0)[1] === "DELETE" && rowText(1)[1] === "INSERT", "Action sorting changed");
 
   window._table.exportCSV = () => { exports.push("csv"); };
-  document.querySelectorAll(".btn-export").forEach(button => button.click());
+  for (const label of ["Export CSV", "Export PDF"]) {
+    const button = [...document.querySelectorAll("button")].find(control => control.textContent.trim() === label);
+    check(button, label + " button is missing");
+    button.click();
+  }
   check(exports.join(",") === "csv,pdf", "Export buttons did not dispatch to their helpers");
 }
 
@@ -99,6 +112,11 @@ test("Audit Logs renders stored text safely and preserves table behavior in Chro
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => "<style>" + styles + "</style>")
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => "<style>" + socStyles + "</style>")
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="vendor/soc-vendor.js"></script>', "")
+    .replace('<script src="js/soc-shell.js"></script>', () => "<script>window.logout = () => {}; window.toggleTheme = () => {};\n" + shellScript + "</script>")
+    .replace('<script src="js/soc-register.js"></script>', () => "<script>" + registerScript + "</script>")
     .replace("</head>", () => "<script>(" + setupAuditLogsFixture + ")();</script></head>")
     .replace('<script src="js/app.js"></script>', () => "<script>" + sharedScript.slice(classStart, classEnd + 2) + "</script>")
     .replace("</body>", () => '<output id="test-result">NOT RUN</output><script>(' + checkAuditLogsFixture + ')().then(' +

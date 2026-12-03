@@ -1,4 +1,4 @@
-const API = "http://localhost:3000/api/";
+const API = window.socVendor?.apiBase ?? "/api/";
 let logoutPending = false;
 let incidentSocket;
 
@@ -112,6 +112,8 @@ class CyberTable {
     this.exportBtnId  = options.exportBtnId;
     this.columns      = options.columns || [];
     this.renderRow    = options.renderRow;
+    this.emptyDataMessage = options.emptyDataMessage;
+    this.sortComparators = options.sortComparators;
     this.allData      = [];
     this.sortCol      = null;
     this.sortAsc      = true;
@@ -153,15 +155,25 @@ class CyberTable {
       const fromVal = document.getElementById(this.dateRangeIds.from)?.value;
       const toVal   = document.getElementById(this.dateRangeIds.to)?.value;
       const col     = this.dateRangeIds.col;
-      if (fromVal) data = data.filter(r => (r[col] || "") >= fromVal);
-      if (toVal)   data = data.filter(r => (r[col] || "") <= toVal + "T23:59:59");
+      if (fromVal || toVal) {
+        const start = fromVal ? Date.parse(fromVal) : -Infinity;
+        const end = toVal ? Date.parse(toVal) + 24 * 60 * 60 * 1000 : Infinity;
+        data = data.filter(row => {
+          const value = row[col];
+          // The API returns date-only values or timestamps with an explicit offset.
+          if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) return false;
+          const instant = Date.parse(value);
+          return instant >= start && instant < end;
+        });
+      }
     }
     if (this.sortCol !== null) {
+      const compare = this.sortComparators?.[this.sortCol];
       data.sort((a, b) => {
         const av = String(a[this.sortCol] ?? "").toLowerCase();
         const bv = String(b[this.sortCol] ?? "").toLowerCase();
         const n  = isNaN(Number(av)) || isNaN(Number(bv));
-        const cmp = n ? av.localeCompare(bv) : Number(av) - Number(bv);
+        const cmp = compare ? compare(a[this.sortCol], b[this.sortCol]) : n ? av.localeCompare(bv) : Number(av) - Number(bv);
         return this.sortAsc ? cmp : -cmp;
       });
     }
@@ -189,6 +201,9 @@ class CyberTable {
           <div class="empty-title">NO RECORDS FOUND</div>
           <div class="empty-sub">Try adjusting your search or filters.</div>
         </div></td></tr>`;
+      if (!this.allData.length && this.emptyDataMessage) {
+        tbody.querySelector(".empty-sub").textContent = this.emptyDataMessage;
+      }
     } else {
       tbody.innerHTML = slice.map(this.renderRow).join("");
     }
@@ -218,19 +233,24 @@ class CyberTable {
     this.render();
   }
 
-  sortBy(col) {
-    if (this.sortCol === col) this.sortAsc = !this.sortAsc;
+  sortBy(col, ascending) {
+    if (typeof ascending === "boolean") {
+      this.sortCol = col;
+      this.sortAsc = ascending;
+    } else if (this.sortCol === col) this.sortAsc = !this.sortAsc;
     else { this.sortCol = col; this.sortAsc = true; }
     this.render();
     document.querySelectorAll(".cyber-table th").forEach(th => {
       const icon = th.querySelector(".sort-icon");
       if (!icon) return;
       th.classList.remove("sorted");
+      th.removeAttribute("aria-sort");
       icon.textContent = "⇅";
     });
     document.querySelectorAll(".cyber-table th").forEach(th => {
       if (th.dataset.col === String(col)) {
         th.classList.add("sorted");
+        th.setAttribute("aria-sort", this.sortAsc ? "ascending" : "descending");
         const icon = th.querySelector(".sort-icon");
         if (icon) icon.textContent = this.sortAsc ? "↑" : "↓";
       }
@@ -242,9 +262,13 @@ class CyberTable {
     if (!data.length) { showToast("No data to export", "warning"); return; }
     const keys   = this.columns.length ? this.columns.map(c => c.key)   : Object.keys(data[0]);
     const labels = this.columns.length ? this.columns.map(c => c.label) : keys;
-    const rows   = [labels.join(","), ...data.map(row =>
-      keys.map(k => `"${String(row[k] ?? "").replace(/"/g, '""')}"`).join(",")
-    )];
+    const cell = value => {
+      let text = String(value ?? "");
+      // Spreadsheet importers may ignore leading spaces and control characters before a formula marker.
+      if (typeof value !== "number" && /^[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠\t\r\n\0]/u.test(text)) text = "'" + text;
+      return `"${text.replaceAll('"', '""')}"`;
+    };
+    const rows = [labels.map(cell).join(","), ...data.map(row => keys.map(key => cell(row[key])).join(","))];
     const blob = new Blob([rows.join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -258,17 +282,19 @@ class CyberTable {
 document.addEventListener("DOMContentLoaded", () => {
 
   /* 1. Dark/light toggle button */
-  const toggle = document.createElement("button");
-  toggle.id = "themeToggle";
-  toggle.className = "theme-toggle";
-  toggle.textContent = document.body.classList.contains("light-mode") ? "☀ LIGHT MODE" : "🌙 DARK MODE";
-  toggle.onclick = toggleTheme;
-  const sidebar = document.querySelector(".sidebar");
-  if (sidebar) sidebar.appendChild(toggle);
-  else document.body.appendChild(toggle);
+  if (!document.body.classList.contains("soc-app")) {
+    const toggle = document.createElement("button");
+    toggle.id = "themeToggle";
+    toggle.className = "theme-toggle";
+    toggle.textContent = document.body.classList.contains("light-mode") ? "☀ LIGHT MODE" : "🌙 DARK MODE";
+    toggle.onclick = toggleTheme;
+    const sidebar = document.querySelector(".sidebar");
+    if (sidebar) sidebar.appendChild(toggle);
+    else document.body.appendChild(toggle);
+  }
 
   /* 2. Welcome toast on dashboard */
-  if (window.location.pathname.includes("dashboard")) {
+  if (!document.body.classList.contains("soc-app") && window.location.pathname.includes("dashboard")) {
     setTimeout(() => {
       const user = JSON.parse(localStorage.getItem("cy_user") || "{}");
       showToast(`Welcome back, ${user.username || "Admin"}! 👋`, "info");
@@ -277,6 +303,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
   document.addEventListener("keydown", e => {
+    if (e.defaultPrevented) return;
     /* Never intercept keys while user is typing in a field */
     const tag = e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -312,11 +339,15 @@ document.addEventListener("DOMContentLoaded", () => {
 /* ── SOCKET.IO REAL-TIME NOTIFICATIONS (#14) ─── */
 (function initSocket() {
   try {
+    const socketOrigin = window.socVendor?.socketOrigin ?? window.location.origin;
+    const connection = status => document.dispatchEvent(new CustomEvent("ctms:incident-connection", { detail: status }));
+    const activity = (event, data) => document.dispatchEvent(new CustomEvent("ctms:incident-activity", { detail: { event, data } }));
     const script = document.createElement("script");
-    script.src = "http://localhost:3000/socket.io/socket.io.js";
+    script.src = socketOrigin + "/socket.io/socket.io.js";
+    script.onerror = () => connection(false);
     script.onload = () => {
       if (logoutPending) return;
-      const socket = io("http://localhost:3000", {
+      const socket = io(socketOrigin, {
         auth: callback => {
           let token;
           try {
@@ -326,7 +357,11 @@ document.addEventListener("DOMContentLoaded", () => {
         },
       });
       incidentSocket = socket;
+      socket.on("connect", () => connection(true));
+      socket.on("connect_error", () => connection(false));
+      socket.on("disconnect", () => connection(false));
       socket.on("new_incident", data => {
+        activity("new_incident", data);
         const icon = data.severity === "Critical" ? "🔴" : data.severity === "High" ? "🟠" : "🟡";
         showToast(`${icon} New incident: ${data.threat} on ${data.system}`,
           data.severity === "Critical" ? "error" : "warning");
@@ -334,6 +369,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (typeof load === "function") load();
       });
       socket.on("incident_updated", data => {
+        activity("incident_updated", data);
         if (typeof load === "function") load();
       });
     };
@@ -373,54 +409,44 @@ document.addEventListener("DOMContentLoaded", () => {
 })();
 
 /* ── PDF EXPORT (#20) ─── */
-function exportPDF(title) {
-  /* Load jsPDF from CDN dynamically */
-  if (window.jspdf) { _doPDF(title); return; }
-  const s = document.createElement("script");
-  s.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
-  s.onload = () => {
-    const s2 = document.createElement("script");
-    s2.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js";
-    s2.onload = () => _doPDF(title);
-    document.head.appendChild(s2);
-  };
-  document.head.appendChild(s);
-  showToast("Loading PDF engine...", "info");
-}
-
-function _doPDF(title) {
+async function exportPDF(title) {
   const tbl = window._table;
   if (!tbl) { showToast("No table found", "error"); return; }
   const data = tbl.getFiltered();
   if (!data.length) { showToast("No data to export", "warning"); return; }
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: "landscape" });
-  const pageTitle = title || document.querySelector(".page-title")?.textContent || "CyberSec Report";
-  doc.setFontSize(16);
-  doc.setTextColor(0, 180, 220);
-  doc.text(pageTitle.trim(), 14, 18);
-  doc.setFontSize(9);
-  doc.setTextColor(120, 130, 150);
-  doc.text("Generated: " + new Date().toLocaleString() + " | CyberSec SOC", 14, 25);
   const keys   = tbl.columns.length ? tbl.columns.map(c => c.key)   : Object.keys(data[0]);
   const labels = tbl.columns.length ? tbl.columns.map(c => c.label) : keys;
   const rows   = data.map(row => keys.map(k => String(row[k] ?? "")));
-  doc.autoTable({
-    head: [labels],
-    body: rows,
-    startY: 30,
-    styles: { fontSize: 8, cellPadding: 3 },
-    headStyles: { fillColor: [13, 27, 46], textColor: [0, 212, 255], fontStyle: "bold" },
-    alternateRowStyles: { fillColor: [240, 244, 248] },
-    theme: "grid"
-  });
-  doc.save(`cybersec_${pageTitle.replace(/\s+/g,"_").toLowerCase()}_${Date.now()}.pdf`);
-  showToast("PDF exported successfully");
+  try {
+    const { jsPDF, autoTable } = await import("../vendor/soc-pdf.js");
+    const doc = new jsPDF({ orientation: "landscape" });
+    const pageTitle = (title || document.querySelector(".soc-page-heading h1, .page-title")?.textContent || "CTMS Report").trim();
+    doc.setFontSize(16);
+    doc.setTextColor(0, 180, 220);
+    doc.text(pageTitle, 14, 18);
+    doc.setFontSize(9);
+    doc.setTextColor(120, 130, 150);
+    doc.text("Generated: " + new Date().toLocaleString() + " | CTMS", 14, 25);
+    autoTable(doc, {
+      head: [labels],
+      body: rows,
+      startY: 30,
+      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [13, 27, 46], textColor: [0, 212, 255], fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [240, 244, 248] },
+      theme: "grid"
+    });
+    doc.save(`cybersec_${pageTitle.replace(/\s+/g,"_").toLowerCase()}_${Date.now()}.pdf`);
+    showToast("PDF exported successfully");
+  } catch {
+    showToast("Unable to export PDF", "error");
+  }
 }
 
 /* ── DUAL FOCUS: Tab switches between sidebar and main, arrow keys scroll each ── */
 (function initDualFocus() {
   document.addEventListener("DOMContentLoaded", () => {
+    if (document.body.classList.contains("soc-app")) return;
     const main    = document.querySelector(".main");
     const sidebar = document.querySelector(".sidebar");
     if (!main || !sidebar) return;

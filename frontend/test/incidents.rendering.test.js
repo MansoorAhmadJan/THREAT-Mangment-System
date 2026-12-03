@@ -10,6 +10,7 @@ const { Script, runInNewContext } = require("node:vm");
 const page = readFileSync(join(__dirname, "../incidents.html"), "utf8").replaceAll("\r\n", "\n");
 const sharedScript = readFileSync(join(__dirname, "../js/app.js"), "utf8").replaceAll("\r\n", "\n");
 const styles = readFileSync(join(__dirname, "../css/cyber.css"), "utf8");
+const socStyles = readFileSync(join(__dirname, "../css/soc.css"), "utf8");
 
 test("Incidents inline scripts parse and all table text contexts are escaped", () => {
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -19,7 +20,10 @@ test("Incidents inline scripts parse and all table text contexts are escaped", (
   const start = page.indexOf("const incidentSeverityBadges =");
   const end = page.indexOf("\nasync function load()", start);
   assert.ok(start >= 0 && end > start);
-  runInNewContext(page.slice(start, end), { window, CyberTable: class { constructor(options) { return options; } } });
+  runInNewContext(page.slice(start, end), {
+    window, canWriteIncidents: true, canDeleteIncidents: true, inspectedIncident: undefined,
+    CyberTable: class { constructor(options) { return options; } }
+  });
   const text = `&<>"'`;
   const html = window._table.renderRow({
     incident_id: text, threat_name: text, severity_level: text, system_name: text, analyst_name: text,
@@ -59,7 +63,7 @@ function setupIncidentsFixture() {
   let loaded;
   const fixture = { label, optionLabel, unexpected, severities, incidents, requests: [], ready: new Promise(resolve => { loaded = resolve; }) };
   window.incidentsFixture = fixture;
-  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user"}' } });
+  Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user","role":"Admin","token":"fixture"}' } });
   window.API = "http://localhost:3000/api/";
   window.authFetch = async (url, options) => {
     const path = url.split("/api/")[1];
@@ -70,9 +74,10 @@ function setupIncidentsFixture() {
     if (!Object.hasOwn(api, path)) throw new Error("Unexpected fixture request");
     return { json: async () => api[path] };
   };
-  window.Chart = class {
-    constructor(_canvas, config) { fixture.chartLabels = config.data.labels; loaded(); }
-    destroy() {}
+  window.createSocChart = (_canvas, config) => {
+    fixture.chartLabels = config.data.labels;
+    loaded();
+    return { destroy() {} };
   };
   window.showToast = () => {};
   window.showConfirm = (_message, callback) => { fixture.confirmDeletion = callback; };
@@ -111,6 +116,20 @@ async function checkIncidentsFixture() {
   check([2, 6].every(cell => badge(5, cell).className === "badge" && badge(5, cell).textContent === unexpected),
     "Unexpected badge text changed the fallback");
   check(fixture.chartLabels.join(",") === "Open,In Progress,Resolved", "Unexpected statuses added chart categories");
+  const inspect = tbody.rows[0].querySelector("[data-incident-id]");
+  inspect.click();
+  const investigation = document.getElementById("incident-investigation");
+  check(!investigation.hidden && inspect.getAttribute("aria-expanded") === "true" &&
+    investigation.textContent.includes(label) && !investigation.querySelector(unwantedMarkup),
+    "Investigation did not expose incident fields as text");
+  check(investigation.closest(".incident-detail") && !document.querySelector(".incident-queue").contains(investigation),
+    "Investigation did not open in the separate detail pane");
+  document.getElementById("investigation-edit").click();
+  await settle();
+  check(modal.classList.contains("active") && document.getElementById("editId").value === "1", "Detail pane edit targeted the wrong incident");
+  closeModal();
+  document.getElementById("close-investigation").click();
+  check(investigation.hidden && document.activeElement === inspect, "Closing investigation did not return focus");
 
   const invalidActions = [...tbody.rows[5].querySelectorAll("button")];
   check(invalidActions.length === 3 && invalidActions.every((button, index) =>
@@ -143,7 +162,7 @@ async function checkIncidentsFixture() {
     select.prepend(placeholder);
     return placeholder;
   });
-  tbody.rows[0].querySelector("button").click();
+  tbody.rows[0].querySelector(".soc-row-actions button").click();
   await settle();
   check(modal.classList.contains("active") && document.getElementById("editId").value === "1", "Edit used the wrong ID");
   check(selects.every((select, index) => {
@@ -167,10 +186,12 @@ async function checkIncidentsFixture() {
     JSON.stringify(requests[1].body) === JSON.stringify({ threat_id: "11", system_id: "21", analyst_id: "31", status: "Open" }),
   "Create request changed");
   await settle();
-  tbody.rows[0].querySelectorAll("button")[1].click();
+  document.getElementById("incident-table-toggle").click();
+  check(document.body.classList.contains("incident-table-mode"), "Full table did not open");
+  tbody.rows[0].querySelectorAll(".soc-row-actions button")[1].click();
   await settle();
   check(requests[2].path === "incidents/1" && requests[2].method === "PUT" && requests[2].body.status === "Resolved", "Resolve used the wrong request");
-  tbody.rows[0].querySelectorAll("button")[2].click();
+  tbody.rows[0].querySelectorAll(".soc-row-actions button")[2].click();
   check(typeof fixture.confirmDeletion === "function", "Delete did not request confirmation");
   await fixture.confirmDeletion();
   check(requests[3].path === "incidents/1" && requests[3].method === "DELETE", "Delete used the wrong ID");
@@ -189,8 +210,11 @@ test("Incidents safely renders rows and dropdowns and preserves workflows in Chr
   assert.ok(classStart >= 0 && classEnd > classStart);
   const fixturePage = page
     .replace('<link rel="stylesheet" href="css/cyber.css">', () => `<style>${styles}</style>`)
-    .replace(/<script src="https:\/\/[^\"]+\/chart\.umd\.min\.js"><\/script>/, () => `<script>(${setupIncidentsFixture.toString()})();</script>`)
+    .replace('<link rel="stylesheet" href="css/soc.css">', () => `<style>${socStyles}</style>`)
+    .replace('<link rel="stylesheet" href="vendor/soc-vendor.css">', "")
+    .replace('<script src="vendor/soc-vendor.js"></script>', () => `<script>(${setupIncidentsFixture.toString()})();</script>`)
     .replace('<script src="js/app.js"></script>', () => `<script>${sharedScript.slice(classStart, classEnd + 2)}</script>`)
+    .replace('<script src="js/soc-shell.js"></script>', "")
     .replace("</body>", () => `<output id="test-result">NOT RUN</output><script>
       (${checkIncidentsFixture.toString()})().then(
         () => { document.getElementById("test-result").textContent = "PASS"; },

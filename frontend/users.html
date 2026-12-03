@@ -1,132 +1,101 @@
-<!DOCTYPE html><html lang="en">
-<head><meta charset="UTF-8"><title>CyberSec | Users</title>
-<link rel="stylesheet" href="css/cyber.css">
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users | CTMS — Security Operations Platform</title>
+  <link rel="stylesheet" href="css/cyber.css">
+  <link rel="stylesheet" href="vendor/soc-vendor.css">
+  <link rel="stylesheet" href="css/soc.css">
 </head>
-<body>
-<nav class="sidebar">
-<div class="sidebar-logo">CYBER<span>SEC</span></div>
-<div style="font-size:9px;color:#8899aa;padding:2px 20px 8px;letter-spacing:1px;">SOC Command Center</div>
-<div style="padding:6px 20px;display:flex;align-items:center;gap:6px;font-size:10px;color:#00ff88;border-bottom:1px solid #1a3a5c;">
-<span style="width:6px;height:6px;border-radius:50%;background:#00ff88;display:inline-block;animation:pulse 2s infinite;"></span>
-System Active
-</div>
-<div style="font-size:9px;color:#8899aa;letter-spacing:2px;padding:10px 20px 4px;">NAVIGATION</div>
-<a href="dashboard.html" class="nav-item"><span class="nav-icon">&#9889;</span> Dashboard</a>
-<a href="threats.html" class="nav-item"><span class="nav-icon">&#9760;</span> Threats</a>
-<a href="incidents.html" class="nav-item"><span class="nav-icon">&#9888;</span> Incidents</a>
-<a href="vulnerabilities.html" class="nav-item"><span class="nav-icon">&#9673;</span> Vulnerabilities</a>
-<a href="patches.html" class="nav-item"><span class="nav-icon">&#10004;</span> Patches</a>
-<a href="auditlogs.html" class="nav-item"><span class="nav-icon">&#9998;</span> Audit Logs</a>
-<a href="systems.html" class="nav-item"><span class="nav-icon">&#128187;</span> Systems</a>
-<a href="analyst.html" class="nav-item"><span class="nav-icon">&#128100;</span> Analysts</a>
-<a href="users.html" class="nav-item active"><span class="nav-icon">&#128272;</span> Users</a>
-<div style="margin-top:auto;">
-<div style="padding:10px 20px;border-top:1px solid #1a3a5c;">
-<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;" id="sidebarUser">
-<div style="width:32px;height:32px;border-radius:50%;background:rgba(0,212,255,0.15);border:1px solid #00d4ff;display:flex;align-items:center;justify-content:center;color:#00d4ff;font-size:11px;font-weight:bold;flex-shrink:0;" id="uavatar">AD</div>
-<div>
-<div style="color:#e0e6f0;font-size:11px;" id="uname">admin</div>
-<div style="color:#8899aa;font-size:9px;" id="roleBadge">Administrator</div>
-</div>
-</div>
-<button onclick="logout()" style="width:100%;padding:9px;background:rgba(255,62,108,0.1);border:1px solid #ff3e6c;color:#ff3e6c;cursor:pointer;font-family:'Courier New',monospace;font-size:11px;letter-spacing:2px;border-radius:4px;transition:all 0.2s;display:flex;align-items:center;justify-content:center;gap:8px;" onmouseover="this.style.background='#ff3e6c';this.style.color='#0a0e1a';" onmouseout="this.style.background='rgba(255,62,108,0.1)';this.style.color='#ff3e6c';">
-&#9211; LOGOUT
-</button>
-</div>
-</div>
-</nav>
+<body class="soc-app soc-register soc-admin" data-page="users">
+  <a class="soc-skip" href="#soc-main">Skip to content</a>
+  <aside class="soc-sidebar" id="soc-sidebar"></aside>
+  <button class="soc-backdrop" id="soc-backdrop" type="button" aria-label="Close navigation" hidden></button>
+  <header class="soc-header" id="soc-header"></header>
+  <main class="soc-main" id="soc-main" tabindex="-1">
+    <div class="soc-page-heading register-heading">
+      <div><p class="admin-overline">Account administration</p><h1>Users</h1><p>Manage account access, roles, and credentials.</p></div>
+      <div class="soc-actions" data-account-admin>
+        <button type="button" class="soc-button" onclick="window._table?.exportCSV()">Export CSV</button>
+        <button type="button" class="soc-button" onclick="exportPDF()">Export PDF</button>
+        <button type="button" class="soc-button soc-primary" id="register-create" data-account-admin onclick="openModal()">+ Add user</button>
+      </div>
+    </div>
+    <div class="register-workspace user-directory">
+<section class="register-insight account-overview" aria-labelledby="admin-insight-title">
+      <header><h2 id="admin-insight-title">Account status</h2><p>Select an account status to filter the directory.</p></header>
+      <div id="account-breakdown" class="register-breakdown" aria-label="Filter by account status"></div>
+    </section>    <section class="register-list" aria-labelledby="register-list-title">
+      <header class="register-list-heading"><div><h2 id="register-list-title">Account directory</h2><p>Review account status before changing access or credentials.</p></div><span id="recordCount" class="soc-record-count" aria-live="polite"></span></header>
+      <div class="soc-filters register-filters">
+        <label for="searchBox">Search<input id="searchBox" type="search" placeholder="Search users" autocomplete="off"></label>
+        <label for="roleFilter">Role<select id="roleFilter"><option value="">All roles</option><option>Admin</option><option>Analyst</option><option>Viewer</option></select></label>
+        <label for="accountStatusFilter">Status<select id="accountStatusFilter"><option value="">All statuses</option><option>Active</option><option>Disabled</option></select></label>
+      </div>
+      <p class="soc-inline-error register-status" id="register-status" role="status">Loading records…</p>
+      <div class="soc-table-scroll" tabindex="0" role="region" aria-label="Account directory table">
+        <table class="cyber-table register-table">
+          <thead><tr>
+            <th scope="col" data-col="user_id"><button type="button" onclick="window._table?.sortBy('user_id')">ID <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+            <th scope="col" data-col="username"><button type="button" onclick="window._table?.sortBy('username')">User <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+            <th scope="col" data-col="email"><button type="button" onclick="window._table?.sortBy('email')">Email <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+            <th scope="col" data-col="role"><button type="button" onclick="window._table?.sortBy('role')">Role <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+            <th scope="col" data-col="status"><button type="button" onclick="window._table?.sortBy('status')">Status <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+            <th scope="col" data-col="created_at"><button type="button" onclick="window._table?.sortBy('created_at')">Created <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+            <th scope="col" data-account-admin>Actions</th>
+          </tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div id="pagination" class="pagination"></div>
+    </section>
 
-<div class="main">
-<div class="page-header">
-  <div class="page-title">USERS <span>MANAGEMENT</span></div>
-  <div class="page-header-right">
-    <button class="btn-export" onclick="window._table?.exportCSV()">⬇ EXPORT CSV</button>
-    <button class="btn-export" style="border-color:var(--red);color:var(--red)" onclick="exportPDF()">⬇ PDF</button>
-    <button class="btn" onclick="openModal()">+ ADD USER</button>
-  </div>
-</div>
-
-<div class="table-toolbar">
-  <div class="search-box"><input id="searchBox" type="text" placeholder="Search users..."/></div>
-  <select id="roleFilter" class="filter-select">
-    <option value="">ALL ROLES</option>
-    <option value="Admin">Admin</option>
-    <option value="Analyst">Analyst</option>
-    <option value="Viewer">Viewer</option>
-  </select>
-  <span id="recordCount" class="record-count"></span>
-</div>
-
-<div class="table-wrap">
-<table class="cyber-table">
-<thead><tr>
-  <th data-col="user_id" onclick="window._table?.sortBy('user_id')"># <span class="sort-icon">⇅</span></th>
-  <th data-col="username" onclick="window._table?.sortBy('username')">USERNAME <span class="sort-icon">⇅</span></th>
-  <th data-col="email" onclick="window._table?.sortBy('email')">EMAIL <span class="sort-icon">⇅</span></th>
-  <th data-col="role" onclick="window._table?.sortBy('role')">ROLE <span class="sort-icon">⇅</span></th>
-  <th data-col="status" onclick="window._table?.sortBy('status')">STATUS <span class="sort-icon">⇅</span></th>
-  <th data-col="created_at" onclick="window._table?.sortBy('created_at')">CREATED <span class="sort-icon">⇅</span></th>
-  <th>ACTION</th>
-</tr></thead>
-<tbody id="tbody"></tbody>
-</table>
-<div id="pagination" class="pagination"></div>
-</div>
-</div>
-
-<div class="modal-overlay" id="modal"><div class="modal">
+    </div>
+  </main>
+<div class="modal-overlay" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
 <div class="modal-title" id="modalTitle">ADD USER</div>
 <input type="hidden" id="editId"/>
-<div class="form-group"><label>USERNAME</label><input type="text" id="f1" placeholder="e.g. jsmith"/></div>
-<div class="form-group"><label>EMAIL</label><input type="email" id="f2" placeholder="e.g. j.smith@org.com"/></div>
-<div class="form-group" id="pwGroup"><label>PASSWORD</label><input type="password" id="f3" placeholder="Enter password"/></div>
-<div class="form-group"><label>ROLE</label>
+<div class="form-group"><label for="f1">Username</label><input type="text" id="f1" placeholder="e.g. jsmith"/></div>
+<div class="form-group"><label for="f2">Email</label><input type="email" id="f2" placeholder="e.g. j.smith@org.com"/></div>
+<div class="form-group" id="pwGroup"><label for="f3">Password</label><input type="password" id="f3" autocomplete="new-password" placeholder="Enter password"/></div>
+<div class="form-group"><label for="f4">Role</label>
 <select id="f4"><option>Admin</option><option>Analyst</option><option>Viewer</option></select></div>
 <div style="display:flex;gap:10px;justify-content:flex-end">
-<button class="btn btn-red" onclick="closeModal()">CANCEL</button>
-<button class="btn btn-green" onclick="save()">SAVE</button>
+<button type="button" class="btn btn-red" onclick="closeModal()">Cancel</button>
+<button type="button" class="btn btn-green" onclick="save()">Save</button>
 </div>
 </div></div>
 
-<div class="modal-overlay" id="pwModal"><div class="modal">
-<div class="modal-title">CHANGE PASSWORD</div>
+<div class="modal-overlay" id="pwModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
+<div class="modal-title" id="pwTitle">Change password</div>
 <input type="hidden" id="pwUserId"/>
 <div style="font-size:12px;color:var(--subtext);margin-bottom:16px;" id="pwUsername"></div>
-<div class="form-group"><label for="currentPw">CURRENT PASSWORD (REQUIRED FOR YOUR OWN ACCOUNT)</label><input type="password" id="currentPw" autocomplete="current-password"/></div>
-<div class="form-group"><label for="newPw">NEW PASSWORD</label><input type="password" id="newPw" placeholder="Enter new password" autocomplete="new-password"/></div>
-<div class="form-group"><label for="confirmPw">CONFIRM PASSWORD</label><input type="password" id="confirmPw" placeholder="Confirm new password" autocomplete="new-password"/></div>
+<div class="form-group"><label for="currentPw">Current password (required for your own account)</label><input type="password" id="currentPw" autocomplete="current-password"/></div>
+<div class="form-group"><label for="newPw">New password</label><input type="password" id="newPw" placeholder="Enter new password" autocomplete="new-password"/></div>
+<div class="form-group"><label for="confirmPw">Confirm password</label><input type="password" id="confirmPw" placeholder="Confirm new password" autocomplete="new-password"/></div>
 <div style="display:flex;gap:10px;justify-content:flex-end">
-<button class="btn btn-red" onclick="closePwModal()">CANCEL</button>
-<button class="btn btn-green" onclick="savePassword()">CHANGE</button>
+<button type="button" class="btn btn-red" onclick="closePwModal()">Cancel</button>
+<button type="button" class="btn btn-green" onclick="savePassword()">Change password</button>
 </div>
 </div></div>
 
 <div class="confirm-overlay" id="confirmOverlay">
-  <div class="confirm-modal">
+  <div class="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg">
     <div class="confirm-title" id="confirmTitle">CONFIRM DELETE</div>
     <div class="confirm-msg" id="confirmMsg">Are you sure?</div>
     <div class="confirm-btns">
-      <button class="btn btn-red" onclick="confirmNo()">CANCEL</button>
-      <button class="btn" id="userConfirmAction" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
+      <button type="button" class="btn btn-red" onclick="confirmNo()">Cancel</button>
+      <button type="button" class="btn" id="userConfirmAction" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
     </div>
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
-
-<script>
-(function(){
-  if(!localStorage.getItem("cy_user")){window.location.href="index.html";return;}
-  const u=JSON.parse(localStorage.getItem("cy_user")||"{}");
-  const av=document.getElementById("uavatar");
-  const un=document.getElementById("uname");
-  if(av && u.username) av.textContent=u.username.substring(0,2).toUpperCase();
-  if(un && u.username) un.textContent=u.username;
-  const rb=document.getElementById("roleBadge");
-  if(rb && u.role) rb.textContent=u.role.charAt(0).toUpperCase()+u.role.slice(1);
-})();
-</script>
+<div class="toast" id="toast" role="status"></div>
+<script src="vendor/soc-vendor.js"></script>
 <script src="js/app.js"></script>
+<script src="js/soc-shell.js"></script>
+<script src="js/soc-register.js"></script>
 <script>
 const roleColors = new Map([["Admin", "badge-critical"], ["Analyst", "badge-medium"], ["Viewer", "badge-low"]]);
 const userHtmlEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -139,8 +108,9 @@ function isUserId(id) { return Number.isSafeInteger(id) && id > 0; }
 
 window._table = new CyberTable({
   tbodyId:"tbody", searchId:"searchBox",
-  filterSelects:[{id:"roleFilter",col:"role"}],
+  filterSelects:[{id:"roleFilter",col:"role"}, {id:"accountStatusFilter",col:"status"}],
   countId:"recordCount", paginationId:"pagination",
+  emptyDataMessage: "No user accounts were returned.",
   columns:[{key:"user_id",label:"ID"},{key:"username",label:"Username"},{key:"email",label:"Email"},{key:"role",label:"Role"},{key:"status",label:"Status"},{key:"created_at",label:"Created"}],
   renderRow: u => {
     const username = typeof u.username === "string" ? u.username : "";
@@ -155,8 +125,8 @@ window._table = new CyberTable({
     <tr${rowId}>
     <td style="color:var(--subtext)">${escapeUserText(u.user_id)}</td>
     <td>
-      <div style="display:flex;align-items:center;gap:10px">
-        <div style="width:28px;height:28px;border-radius:50%;background:rgba(0,212,255,0.15);border:1px solid var(--cyan);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--cyan);font-weight:bold;flex-shrink:0">
+      <div class="admin-identity">
+        <div class="soc-avatar admin-avatar" aria-hidden="true">
           ${escapeUserText((username || "??").substring(0,2).toUpperCase())}
         </div>
         <strong>${escapeUserText(username)}</strong>
@@ -166,11 +136,11 @@ window._table = new CyberTable({
     <td><span class="badge ${roleClass}">${escapeUserText(u.role || "Viewer")}</span></td>
     <td><span class="badge ${isDisabled ? "badge-critical" : "badge-low"}">${isDisabled ? "Disabled" : "Active"}</span></td>
     <td style="color:var(--subtext);font-size:12px">${escapeUserText(created)}</td>
-    <td style="display:flex;gap:4px;flex-wrap:wrap">
-      <button class="btn btn-sm" data-user-action="edit"${disabled}>EDIT</button>
-      <button class="btn btn-sm" style="border-color:#ff8c00;color:#ff8c00" data-user-action="password"${disabled}>PWD</button>
-      <button class="btn btn-red btn-sm" data-user-action="disable"${isDisabled ? " disabled" : disabled}>DISABLE</button>
-      <button class="btn btn-red btn-sm" data-user-action="delete"${disabled}>DEL</button>
+    <td class="register-actions" data-account-admin>
+      <button type="button" class="soc-button" data-user-action="edit"${disabled}>Edit</button>
+      <button type="button" class="soc-button" data-user-action="password"${disabled}>Password</button>
+      <button type="button" class="soc-button soc-danger" data-user-action="disable"${isDisabled ? " disabled" : disabled}>Disable</button>
+      <button type="button" class="soc-button soc-danger" data-user-action="delete"${disabled}>Delete</button>
     </td>
     </tr>`;
   }
@@ -192,12 +162,16 @@ document.getElementById("tbody").addEventListener("click", event => {
   }
 });
 
-async function load(){
-  const response=await authFetch(API+"users");
-  if(!response.ok){showToast("Unable to list users","error");return;}
-  const data=await response.json();
-  window._table.load(data.map(user=>({...user,status:user.disabled_at == null?"Active":"Disabled"})));
+async function load() {
+  await socRegister.load(window._table, "users", records => {
+    const active = records.filter(user => user.status === "Active").length;
+    socRegister.filterBreakdown("account-breakdown", "accountStatusFilter", [
+      ["All accounts", "", records.length], ["Active", "Active", active, "badge-low"],
+      ["Disabled", "Disabled", records.length - active, "badge-critical"]
+    ]);
+  }, records => records.map(user => ({ ...user, status: user.disabled_at == null ? "Active" : "Disabled" })));
 }
+
 function openModal(editData=null){
   document.getElementById("pwGroup").style.display=editData?"none":"block";
   if(editData){
@@ -213,7 +187,7 @@ function openModal(editData=null){
     document.getElementById("f2").value="";
     document.getElementById("f3").value="";
   }
-  document.getElementById("modal").classList.add("active");
+  socRegister.openDialog();
 }
 async function userWriteSucceeded(response,fallback){
   if(response.ok) return true;
@@ -232,7 +206,8 @@ async function save(){
     showToast("User updated");
   } else {
     if(!body.password){showToast("Password is required","error");return;}
-    await authFetch(API+"users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const response=await authFetch(API+"users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!(await userWriteSucceeded(response,"Unable to create user"))) return;
     showToast("User created");
   }
   closeModal();load();
@@ -243,7 +218,7 @@ function openPwModal(id,uname){
   document.getElementById("currentPw").value="";
   document.getElementById("newPw").value="";
   document.getElementById("confirmPw").value="";
-  document.getElementById("pwModal").classList.add("active");
+  socRegister.openDialog(document.getElementById("pwModal"), closePwModal);
 }
 async function savePassword(){
   const id=document.getElementById("pwUserId").value;
@@ -260,7 +235,7 @@ async function savePassword(){
 }
 function disableUser(id){
   document.getElementById("userConfirmAction").textContent="DISABLE";
-  showConfirm("Disable this account? The user will be signed out and blocked from signing in. Their records will be kept.",async()=>{
+  socRegister.confirmDelete("Disable this account? The user will be signed out and blocked from signing in. Their records will be kept.",async()=>{
     const response=await authFetch(API+"users/"+id+"/disable",{method:"PUT"});
     if(!(await userWriteSucceeded(response,"Unable to disable user"))) return;
     showToast("User disabled");
@@ -269,19 +244,19 @@ function disableUser(id){
 }
 function del(id){
   document.getElementById("userConfirmAction").textContent="DELETE";
-  showConfirm("Delete this user? They will lose all access.",async()=>{
+  socRegister.confirmDelete("Delete this user? They will lose all access.",async()=>{
     const response=await authFetch(API+"users/"+id,{method:"DELETE"});
     if(!(await userWriteSucceeded(response,"Unable to delete user"))) return;
     showToast("User deleted");
     await load();
   });
 }
-function closeModal(){document.getElementById("modal").classList.remove("active");}
+function closeModal() { socRegister.closeDialog(); }
 function closePwModal(){
   for(const id of ["currentPw","newPw","confirmPw"]) document.getElementById(id).value="";
-  document.getElementById("pwModal").classList.remove("active");
+  socRegister.closeDialog(document.getElementById("pwModal"));
 }
 load();
 </script>
-
-</body></html>
+</body>
+</html>

@@ -1,133 +1,115 @@
-<!DOCTYPE html><html lang="en">
-<head><meta charset="UTF-8"><title>CyberSec | Patches</title>
-<link rel="stylesheet" href="css/cyber.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTMS | Patches</title>
+  <link rel="stylesheet" href="css/cyber.css">
+  <link rel="stylesheet" href="vendor/soc-vendor.css">
+  <link rel="stylesheet" href="css/soc.css">
 </head>
-<body>
-<nav class="sidebar">
-<div class="sidebar-logo">CYBER<span>SEC</span></div>
-<div style="font-size:9px;color:#8899aa;padding:2px 20px 8px;letter-spacing:1px;">SOC Command Center</div>
-<div style="padding:6px 20px;display:flex;align-items:center;gap:6px;font-size:10px;color:#00ff88;border-bottom:1px solid #1a3a5c;">
-<span style="width:6px;height:6px;border-radius:50%;background:#00ff88;display:inline-block;animation:pulse 2s infinite;"></span>
-System Active
-</div>
-<div style="font-size:9px;color:#8899aa;letter-spacing:2px;padding:10px 20px 4px;">NAVIGATION</div>
-<a href="dashboard.html" class="nav-item"><span class="nav-icon">&#9889;</span> Dashboard</a>
-<a href="threats.html" class="nav-item"><span class="nav-icon">&#9760;</span> Threats</a>
-<a href="incidents.html" class="nav-item"><span class="nav-icon">&#9888;</span> Incidents</a>
-<a href="vulnerabilities.html" class="nav-item"><span class="nav-icon">&#9673;</span> Vulnerabilities</a>
-<a href="patches.html" class="nav-item active"><span class="nav-icon">&#10004;</span> Patches</a>
-<a href="auditlogs.html" class="nav-item"><span class="nav-icon">&#9998;</span> Audit Logs</a>
-<a href="systems.html" class="nav-item"><span class="nav-icon">&#128187;</span> Systems</a>
-<a href="analyst.html" class="nav-item"><span class="nav-icon">&#128100;</span> Analysts</a>
-<a href="users.html" class="nav-item"><span class="nav-icon">&#128272;</span> Users</a>
-<div style="margin-top:auto;">
-<div style="padding:10px 20px;border-top:1px solid #1a3a5c;">
-<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;" id="sidebarUser">
-<div style="width:32px;height:32px;border-radius:50%;background:rgba(0,212,255,0.15);border:1px solid #00d4ff;display:flex;align-items:center;justify-content:center;color:#00d4ff;font-size:11px;font-weight:bold;flex-shrink:0;" id="uavatar">AD</div>
-<div>
-<div style="color:#e0e6f0;font-size:11px;" id="uname">admin</div>
-<div style="color:#8899aa;font-size:9px;" id="roleBadge">Administrator</div>
-</div>
-</div>
-<button onclick="logout()" style="width:100%;padding:9px;background:rgba(255,62,108,0.1);border:1px solid #ff3e6c;color:#ff3e6c;cursor:pointer;font-family:'Courier New',monospace;font-size:11px;letter-spacing:2px;border-radius:4px;transition:all 0.2s;display:flex;align-items:center;justify-content:center;gap:8px;" onmouseover="this.style.background='#ff3e6c';this.style.color='#0a0e1a';" onmouseout="this.style.background='rgba(255,62,108,0.1)';this.style.color='#ff3e6c';">
-&#9211; LOGOUT
-</button>
-</div>
-</div>
-</nav>
-
-<div class="main">
-<div class="page-header">
-  <div class="page-title">PATCHES <span>APPLIED</span></div>
-  <div class="page-header-right">
-    <button class="btn-export" onclick="window._table?.exportCSV()">⬇ EXPORT CSV</button>
-    <button class="btn-export" style="border-color:var(--red);color:var(--red)" onclick="exportPDF()">⬇ PDF</button>
-    <button class="btn" onclick="openModal()">+ RECORD PATCH</button>
-  </div>
-</div>
-
-<div class="mini-chart-card">
-  <div class="mini-chart-title">PATCHES PER SYSTEM (TOP 6)</div>
-  <canvas id="patchChart" height="60"></canvas>
-</div>
-
-<div class="table-toolbar">
-  <div class="search-box"><input id="searchBox" type="text" placeholder="Search patches..."/></div>
-  <div class="date-range">
-    <span class="date-range-label">FROM</span><input type="date" id="dateFrom"/>
-    <span class="date-range-label">TO</span><input type="date" id="dateTo"/>
-  </div>
-  <span id="recordCount" class="record-count"></span>
-</div>
-
-<div class="table-wrap">
-<table class="cyber-table">
-<thead><tr>
-  <th data-col="patch_id" onclick="window._table?.sortBy('patch_id')"># <span class="sort-icon">⇅</span></th>
-  <th data-col="system_name" onclick="window._table?.sortBy('system_name')">SYSTEM <span class="sort-icon">⇅</span></th>
-  <th data-col="patch_name" onclick="window._table?.sortBy('patch_name')">PATCH NAME <span class="sort-icon">⇅</span></th>
-  <th data-col="applied_date" onclick="window._table?.sortBy('applied_date')">DATE <span class="sort-icon">⇅</span></th>
-  <th data-col="analyst_name" onclick="window._table?.sortBy('analyst_name')">BY ANALYST <span class="sort-icon">⇅</span></th>
-  <th>ACTION</th>
-</tr></thead>
-<tbody id="tbody"></tbody>
-</table>
-<div id="pagination" class="pagination"></div>
-</div>
-</div>
-
-<div class="modal-overlay" id="modal"><div class="modal">
+<body class="soc-app soc-register" data-page="patches">
+  <a class="soc-skip" href="#soc-main">Skip to content</a>
+  <aside class="soc-sidebar" id="soc-sidebar"></aside>
+  <button class="soc-backdrop" id="soc-backdrop" type="button" aria-label="Close navigation" hidden></button>
+  <header class="soc-header" id="soc-header"></header>
+  <main class="soc-main" id="soc-main" tabindex="-1">
+    <div class="soc-page-heading register-heading">
+      <div><h1>Patches</h1><p>Review applied changes by date, system, and analyst.</p></div>
+      <div class="soc-actions">
+        <button type="button" class="soc-button" onclick="window._table?.exportCSV()">Export CSV</button>
+        <button type="button" class="soc-button" onclick="exportPDF()">Export PDF</button>
+        <button type="button" class="soc-button soc-primary" data-register-write onclick="openModal()">+ Record patch</button>
+      </div>
+    </div>
+    <div class="register-workspace patch-ledger">
+    <section class="register-list" aria-labelledby="register-list-title">
+      <header class="register-list-heading"><div><h2 id="register-list-title">Patch ledger</h2><p>Use the date range to review patch activity for a specific period.</p></div><span id="recordCount" class="soc-record-count" aria-live="polite"></span></header>
+      <div class="soc-filters register-filters">
+        <label for="searchBox">Search<input id="searchBox" type="search" placeholder="Search patches" autocomplete="off"></label>
+        <label for="systemFilter">System<select id="systemFilter"><option value="">All systems</option></select></label>
+        <label for="dateFrom">Applied from<input type="date" id="dateFrom"></label>
+        <label for="dateTo">Applied to<input type="date" id="dateTo"></label>
+      </div>
+      <p class="soc-inline-error register-status" id="register-status" role="status">Loading records…</p>
+      <div class="soc-table-scroll" tabindex="0" role="region" aria-label="Patch ledger table">
+        <table class="cyber-table register-table">
+          <thead><tr>
+              <th scope="col" data-col="patch_id"><button type="button" onclick="window._table?.sortBy('patch_id')">ID <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-col="system_name"><button type="button" onclick="window._table?.sortBy('system_name')">System <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-col="patch_name"><button type="button" onclick="window._table?.sortBy('patch_name')">Patch <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-col="applied_date"><button type="button" onclick="window._table?.sortBy('applied_date')">Applied <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-col="analyst_name"><button type="button" onclick="window._table?.sortBy('analyst_name')">Analyst <span class="sort-icon" aria-hidden="true">⇅</span></button></th>
+              <th scope="col" data-register-write>Actions</th>
+          </tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div id="pagination" class="pagination"></div>
+    </section>
+<aside class="register-insight" aria-labelledby="register-insight-title">
+  <header><h2 id="register-insight-title">Patches by system</h2><p>Six systems with the most recorded patches.</p></header>
+  <div class="register-chart"><div class="soc-chart" id="patchChart" role="img" aria-label="Patch counts by system"></div></div>
+  <div id="patch-breakdown" class="register-breakdown" aria-label="Filter by patched system"></div>
+  <p id="patch-unassigned" hidden></p><p id="patch-empty" hidden>No patch records yet.</p>
+</aside>
+    </div>
+  </main>
+<div class="modal-overlay" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
 <div class="modal-title" id="modalTitle">RECORD PATCH</div>
 <input type="hidden" id="editId"/>
-<div class="form-group"><label>SYSTEM</label><select id="f1"></select></div>
-<div class="form-group"><label>PATCH NAME</label><input type="text" id="f2" placeholder="e.g. KB5034441"/></div>
-<div class="form-group"><label>DATE APPLIED</label><input type="date" id="f3"/></div>
-<div class="form-group"><label>APPLIED BY</label><select id="f4"></select></div>
+<div class="form-group"><label for="f1">System</label><select id="f1"></select></div>
+<div class="form-group"><label for="f2">Patch name</label><input type="text" id="f2" placeholder="e.g. KB5034441"/></div>
+<div class="form-group"><label for="f3">Date applied</label><input type="date" id="f3"/></div>
+<div class="form-group"><label for="f4">Applied by</label><select id="f4"></select></div>
 <div style="display:flex;gap:10px;justify-content:flex-end">
-<button class="btn btn-red" onclick="closeModal()">CANCEL</button>
-<button class="btn btn-green" onclick="save()">SAVE</button>
+<button type="button" class="btn btn-red" onclick="closeModal()">Cancel</button>
+<button type="button" class="btn btn-green" onclick="save()">Save</button>
 </div>
 </div></div>
 
 <div class="confirm-overlay" id="confirmOverlay">
-  <div class="confirm-modal">
+  <div class="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg">
     <div class="confirm-title" id="confirmTitle">CONFIRM DELETE</div>
     <div class="confirm-msg" id="confirmMsg">Are you sure?</div>
     <div class="confirm-btns">
-      <button class="btn btn-red" onclick="confirmNo()">CANCEL</button>
-      <button class="btn" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">DELETE</button>
+      <button type="button" class="btn btn-red" onclick="confirmNo()">Cancel</button>
+      <button type="button" class="btn" style="border-color:var(--red);color:var(--red)" onclick="confirmYes()">Delete</button>
     </div>
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
-
-<script>
-(function(){
-  if(!localStorage.getItem("cy_user")){window.location.href="index.html";return;}
-  const u=JSON.parse(localStorage.getItem("cy_user")||"{}");
-  const av=document.getElementById("uavatar");
-  const un=document.getElementById("uname");
-  if(av && u.username) av.textContent=u.username.substring(0,2).toUpperCase();
-  if(un && u.username) un.textContent=u.username;
-  const rb=document.getElementById("roleBadge");
-  if(rb && u.role) rb.textContent=u.role.charAt(0).toUpperCase()+u.role.slice(1);
-})();
-</script>
+<div class="toast" id="toast" role="status"></div>
+<script src="vendor/soc-vendor.js"></script>
 <script src="js/app.js"></script>
+<script src="js/soc-shell.js"></script>
+<script src="js/soc-register.js"></script>
 <script>
-let pChart=null;
 const patchHtmlEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 function escapePatchText(value) {
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
   return text.replace(/[&<>"']/g, character => patchHtmlEntities[character]);
 }
 
+const patchDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "short", year: "numeric", timeZone: "UTC"
+});
+
+function renderAppliedDate(value) {
+  // Use the same calendar day as the date filter and edit form.
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return escapePatchText(value);
+  const day = value.slice(0, 10);
+  const date = new Date(day + "T00:00:00Z");
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== day) return escapePatchText(value);
+  return `<time datetime="${day}">${patchDateFormatter.format(date)}</time>`;
+}
+
 window._table = new CyberTable({
   tbodyId:"tbody", searchId:"searchBox",
+  filterSelects: [{ id: "systemFilter", col: "system_name" }],
   dateRangeIds:{from:"dateFrom",to:"dateTo",col:"applied_date"},
   countId:"recordCount", paginationId:"pagination",
+  emptyDataMessage: "No patches have been recorded.",
   columns:[{key:"patch_id",label:"ID"},{key:"system_name",label:"System"},{key:"patch_name",label:"Patch"},{key:"applied_date",label:"Date"},{key:"analyst_name",label:"Analyst"}],
   renderRow: p => {
     const actionId = Number.isSafeInteger(p.patch_id) ? p.patch_id : null;
@@ -138,37 +120,43 @@ window._table = new CyberTable({
     <td>${escapePatchText(p.patch_id)}</td>
     <td>${escapePatchText(p.system_name || "?")}</td>
     <td><strong>${escapePatchText(p.patch_name)}</strong></td>
-    <td style="color:var(--subtext)">${escapePatchText(p.applied_date)}</td>
+    <td style="color:var(--subtext)">${renderAppliedDate(p.applied_date)}</td>
     <td>${escapePatchText(p.analyst_name || "?")}</td>
-    <td style="display:flex;gap:4px">
-      <button class="btn btn-sm" onclick="editModal(${actionId})"${disableAction}>EDIT</button>
-      <button class="btn btn-red btn-sm" onclick="del(${actionId})"${disableAction}>DEL</button>
+    <td class="register-actions" data-register-write>
+      <button type="button" class="soc-button" onclick="editModal(${actionId})"${disableAction}>Edit</button>
+      <button type="button" class="soc-button soc-danger" data-register-delete onclick="del(${actionId})"${disableAction}>Delete</button>
     </td>
     </tr>`;
   }
 });
-async function load(){
-  const data=await authFetch(API+"patches").then(r=>r.json());
-  window._table.load(data);
-  const sys=Object.create(null);
-  data.forEach(p=>{ sys[p.system_name||"Unknown"]=(sys[p.system_name||"Unknown"]||0)+1; });
-  const sorted=Object.entries(sys).sort((a,b)=>b[1]-a[1]).slice(0,6);
-  if(pChart)pChart.destroy();
-  pChart=new Chart(document.getElementById("patchChart"),{
-    type:"bar",
-    data:{labels:sorted.map(x=>x[0]),datasets:[{
-      data:sorted.map(x=>x[1]),
-      backgroundColor:"rgba(0,255,136,0.5)",
-      borderColor:"#00ff88",
-      borderWidth:1,
-      borderRadius:4,
-      barPercentage:0.5,
-      categoryPercentage:0.5,
-      maxBarThickness:60
-    }]},
-    options:{plugins:{legend:{display:false}},scales:{x:{ticks:{color:"var(--subtext)",font:{size:10}},grid:{display:false}},y:{ticks:{color:"var(--subtext)",font:{size:10}},grid:{color:"rgba(26,58,92,0.4)"}}},animation:{duration:600}}
-  });
+async function load() {
+  await socRegister.load(window._table, "patches", summarizeRegister);
 }
+
+function summarizeRegister(records) {
+  const systems = new Map();
+  for (const { system_name } of records) {
+    const name = typeof system_name === "string" && system_name ? system_name : "";
+    systems.set(name, (systems.get(name) || 0) + 1);
+  }
+  const filter = document.getElementById("systemFilter");
+  const selected = filter.value;
+  filter.replaceChildren(new Option("All systems", ""), ...[...systems.keys()].filter(Boolean)
+    .sort((a, b) => a.localeCompare(b)).map(name => new Option(name, name)));
+  filter.value = systems.has(selected) && selected ? selected : "";
+  if (filter.value !== selected) filter.dispatchEvent(new Event("change"));
+  const ranked = [...systems].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const labels = ranked.map(([name]) => name || "Unknown");
+  const accent = getComputedStyle(document.body).getPropertyValue("--green").trim();
+  socRegister.chart("patchChart", "bar", labels, ranked.map(([, count]) => count),
+    ranked.map(() => accent), { horizontal: true });
+  socRegister.filterBreakdown("patch-breakdown", "systemFilter", ranked.filter(([name]) => name)
+    .map(([name, count]) => [name, name, count]));
+  document.getElementById("patch-unassigned").hidden = !systems.has("");
+  document.getElementById("patch-unassigned").textContent = "Records without a system name: " + (systems.get("") || 0);
+  document.getElementById("patch-empty").hidden = records.length > 0;
+}
+
 function replacePatchOptions(id, options) {
   const select = document.getElementById(id);
   const placeholders = Array.from(select.options).filter(option => option.value === "");
@@ -178,39 +166,45 @@ function replacePatchOptions(id, options) {
 }
 
 async function openModal(editData=null){
-  const[sy,an]=await Promise.all([authFetch(API+"systems").then(r=>r.json()),authFetch(API+"analysts").then(r=>r.json())]);
-  const systemSelect = replacePatchOptions("f1", sy.map(s => new Option(s.system_name ?? "", s.system_id)));
-  const analystSelect = replacePatchOptions("f4", an.map(a => new Option(a.name ?? "", a.analyst_id)));
-  if(editData){
-    document.getElementById("modalTitle").textContent="EDIT PATCH";
-    document.getElementById("editId").value=editData.patch_id;
-    systemSelect.value=editData.system_id;
-    document.getElementById("f2").value=editData.patch_name;
-    document.getElementById("f3").value=editData.applied_date?.substring(0,10)||"";
-    analystSelect.value=editData.applied_by;
-  } else {
-    document.getElementById("modalTitle").textContent="RECORD PATCH";
-    document.getElementById("editId").value="";
-    document.getElementById("f2").value=""; document.getElementById("f3").value="";
+  try {
+    const[sy,an]=await Promise.all([socRegister.request("systems").then(r=>r.json()),socRegister.request("analysts").then(r=>r.json())]);
+    const systemSelect = replacePatchOptions("f1", sy.map(s => new Option(s.system_name ?? "", s.system_id)));
+    const analystSelect = replacePatchOptions("f4", an.map(a => new Option(a.name ?? "", a.analyst_id)));
+    if(editData){
+      document.getElementById("modalTitle").textContent="EDIT PATCH";
+      document.getElementById("editId").value=editData.patch_id;
+      systemSelect.value=editData.system_id;
+      document.getElementById("f2").value=editData.patch_name;
+      document.getElementById("f3").value=editData.applied_date?.substring(0,10)||"";
+      analystSelect.value=editData.applied_by;
+    } else {
+      document.getElementById("modalTitle").textContent="RECORD PATCH";
+      document.getElementById("editId").value="";
+      document.getElementById("f2").value=""; document.getElementById("f3").value="";
+    }
+    socRegister.openDialog();
+  } catch {
+    showToast("Unable to load form options", "error");
   }
-  document.getElementById("modal").classList.add("active");
 }
+
 function editModal(id){ const p=window._table.allData.find(x=>x.patch_id===id); if(p)openModal(p); }
-async function save(){
-  const editId=document.getElementById("editId").value;
+async function save() {
+  const editId = document.getElementById("editId").value;
   const body={system_id:document.getElementById("f1").value,patch_name:document.getElementById("f2").value,applied_date:document.getElementById("f3").value,applied_by:document.getElementById("f4").value};
-  if(editId){
-    await authFetch(API+"patches/"+editId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    showToast("Patch updated");
-  } else {
-    await authFetch(API+"patches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    showToast("Patch recorded");
-  }
-  closeModal();load();
+  await socRegister.mutate(editId ? "patches/" + editId : "patches", {
+    method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  }, editId ? "Patch updated" : "Patch recorded", () => { closeModal(); load(); });
 }
-function del(id){ showConfirm("Delete this patch record?",async()=>{ await authFetch(API+"patches/"+id,{method:"DELETE"}); load();showToast("Deleted","error"); }); }
-function closeModal(){document.getElementById("modal").classList.remove("active");}
+
+function del(id) {
+  socRegister.confirmDelete("Delete this patch record?", () =>
+    socRegister.mutate("patches/" + id, { method: "DELETE" }, "Patch deleted", load));
+}
+
+function closeModal() { socRegister.closeDialog(); }
+document.addEventListener("ctms:theme", () => summarizeRegister(window._table.allData));
 load();
 </script>
-
-</body></html>
+</body>
+</html>
