@@ -8,6 +8,9 @@ const { test } = require("node:test");
 const { runInNewContext } = require("node:vm");
 const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
+const cors = require("cors");
+const express = require("express");
+const frontendAccess = require("../config/frontendAccess");
 const { configureIncidentNotifications, notifyIncidentReaders } = require("../incidentNotifications");
 
 // Use the same client bundle served to the browser, with Node's WebSocket.
@@ -22,9 +25,11 @@ function tokenFor(role, options = { expiresIn: "5m" }, userId = 1) {
   return token;
 }
 
-async function startFixture(t, secret = testSecret) {
-  const server = http.createServer();
-  const io = new Server(server);
+async function startFixture(t, secret = testSecret, access = frontendAccess()) {
+  const app = express();
+  app.use(cors(access.cors));
+  const server = http.createServer(app);
+  const io = new Server(server, access);
   const clients = [];
   const store = {
     async findActiveSession({ sessionId, userId }) {
@@ -46,6 +51,7 @@ async function startFixture(t, secret = testSecret) {
   return {
     io,
     store,
+    url,
     client(auth) {
       const socket = connect(url, {
         auth, autoConnect: false, forceNew: true, reconnection: false, timeout: 2000,
@@ -56,6 +62,49 @@ async function startFixture(t, secret = testSecret) {
     },
   };
 }
+
+test("frontend origins default to local previews and reject invalid allowlist entries", () => {
+  assert.deepEqual(frontendAccess().cors.origin, ["http://localhost:5500", "http://127.0.0.1:5500"]);
+  for (const invalid of ["", "*", "null", "https://ctms.example.org/path", "https://user@ctms.example.org", "https://ctms.example.org?"]) {
+    assert.throws(() => frontendAccess(invalid), /CTMS_FRONTEND_ORIGINS/);
+  }
+});
+
+test("hosted origins govern HTTP preflights and Socket.IO upgrades", { timeout: 5000 }, async t => {
+  const allowed = "https://ctms.example.org";
+  const denied = "http://localhost:5500";
+  const { client, url } = await startFixture(t, testSecret, frontendAccess(allowed + ", https://staging.example.org"));
+  const preflight = origin => fetch(url + "/api/incidents", {
+    method: "OPTIONS",
+    headers: { Origin: origin, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "Authorization" },
+  });
+  const accepted = await preflight(allowed);
+  assert.equal(accepted.status, 204);
+  assert.equal(accepted.headers.get("access-control-allow-origin"), allowed);
+  assert.match(accepted.headers.get("access-control-allow-headers"), /\bAuthorization\b/);
+  assert.equal((await preflight(denied)).headers.get("access-control-allow-origin"), null);
+
+  const upgrade = origin => new Promise((resolve, reject) => {
+    http.get(url + "/socket.io/?EIO=4&transport=websocket", { headers: {
+      Origin: origin, Connection: "Upgrade", Upgrade: "websocket",
+      "Sec-WebSocket-Key": randomBytes(16).toString("base64"), "Sec-WebSocket-Version": "13",
+    } }).on("upgrade", (response, socket) => {
+      socket.destroy();
+      resolve({ status: response.statusCode });
+    }).on("response", response => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", chunk => { body += chunk; });
+      response.on("end", () => resolve({ status: response.statusCode, body }));
+    }).on("error", reject);
+  });
+  assert.deepEqual(await upgrade(allowed), { status: 101 });
+  assert.deepEqual(await upgrade(denied), { status: 400, body: "Forbidden" });
+  const polling = await fetch(url + "/socket.io/?EIO=4&transport=polling", { headers: { Origin: denied } });
+  assert.equal(polling.status, 403);
+  assert.equal(await connectResult(client({ token: tokenFor("Viewer") })), null);
+  assert.equal(await connectResult(client({})), "Unauthorized");
+});
 
 function connectResult(socket) {
   return new Promise(resolve => {
@@ -236,16 +285,18 @@ test("frontend supplies the current JWT through Socket.IO auth and preserves inc
   let session = '{"token":"first-fixture-token"}';
   let connection;
   let refreshes = 0;
+  let clientScript;
   const handlers = new Map();
   const toasts = [];
   const uiEvents = [];
   runInNewContext(source.slice(start, end), {
     logoutPending: false,
     incidentSocket: null,
+    window: { socVendor: { socketOrigin: "https://events.ctms.example.org" } },
     CustomEvent,
     document: {
       createElement: () => ({}),
-      head: { appendChild: script => script.onload() },
+      head: { appendChild(script) { clientScript = script.src; script.onload(); } },
       dispatchEvent: event => uiEvents.push(event),
     },
     localStorage: { getItem: () => session },
@@ -256,7 +307,8 @@ test("frontend supplies the current JWT through Socket.IO auth and preserves inc
     showToast: (...args) => toasts.push(args),
     load: () => { refreshes++; },
   });
-  assert.equal(connection.url, "http://localhost:3000");
+  assert.equal(clientScript, "https://events.ctms.example.org/socket.io/socket.io.js");
+  assert.equal(connection.url, "https://events.ctms.example.org");
   assert.equal(Object.hasOwn(connection.options, "query"), false);
   const handshakeToken = () => {
     let token;

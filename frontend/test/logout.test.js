@@ -19,7 +19,7 @@ function storage(entries = []) {
   };
 }
 
-function browser(fetch, { deferSocket = false } = {}) {
+function browser(fetch, { deferSocket = false, apiBase = "http://localhost:3000/api/" } = {}) {
   const localStorage = storage([["cy_user", storedUser], ["cy_theme", "dark"]]);
   const sessionStorage = storage();
   const destinations = [];
@@ -42,7 +42,10 @@ function browser(fetch, { deferSocket = false } = {}) {
       } },
       getElementById: () => null,
     },
-    window: { location: { replace: path => destinations.push(path) } },
+    window: {
+      socVendor: { apiBase, socketOrigin: "http://localhost:3000" },
+      location: { replace: path => destinations.push(path) },
+    },
     io() {
       socketStarts++;
       return { on() {}, disconnect() { disconnects++; } };
@@ -79,7 +82,7 @@ function loginNotice(sessionStorage) {
   return status;
 }
 
-function signInFixture(fetch) {
+function signInFixture(fetch, apiBase = "http://localhost:3000/api/") {
   const localStorage = storage();
   const location = {};
   const form = { setAttribute() {}, removeAttribute() {} };
@@ -106,7 +109,7 @@ function signInFixture(fetch) {
       getElementById: id => fields[id],
       addEventListener: (_type, callback) => { initialize = callback; },
     },
-    window: { location },
+    window: { location, socVendor: { apiBase, renderIcons() {} } },
   });
   loginScript.runInContext(context);
   initialize();
@@ -157,6 +160,20 @@ test("sign-in displays rejection and leaves the browser signed out", async () =>
   assert.equal(fixture.fields.signinSubmit.disabled, false);
   assert.equal(fixture.localStorage.getItem("cy_user"), null);
   assert.equal(fixture.location.href, undefined);
+});
+
+test("login and logout use the configured hosted API base", async () => {
+  const apiBase = "https://api.ctms.example.org/ctms/api/";
+  const login = signInFixture(async url => {
+    assert.equal(url, apiBase + "auth/login");
+    return { ok: true, json: async () => ({ success: true, token }) };
+  }, apiBase);
+  await login.submit();
+  assert.equal(login.location.href, "dashboard.html");
+
+  const signedIn = browser(async () => ({ status: 204 }), { apiBase });
+  await signedIn.logout();
+  assert.equal(signedIn.requests[0].url, apiBase + "auth/logout");
 });
 
 test("logout clears local data and closes the socket before confirmed revocation", async () => {

@@ -25,7 +25,9 @@ function setupAuditLogsFixture() {
     { log_id: 4, action: "INSERT", performed_by_username: "First actor", log_time: "2026-11-22T15:30:00+05:30" },
     { log_id: 5, action: "DELETE", performed_by_username: "Second actor", log_time: "2026-11-22T11:00:00Z" },
     ...Array.from({ length: 17 }, (_, index) => ({
-      log_id: index + 6, action: "UPDATE", performed_by_username: "Fixture actor", log_time: "2026-11-20T10:00:00Z",
+      log_id: index + 6, action: "UPDATE", performed_by_username: "Fixture actor",
+      log_time: ["2026-11-23T05:29:59.999+05:30", "2026-11-22T19:00:00-05:00", "2026-11-22T05:29:59+05:30"][index] ??
+        "2026-11-20T10:00:00Z",
     })),
   ];
   const fixture = { logs, marker, entityText, exports: [] };
@@ -76,8 +78,9 @@ async function checkAuditLogsFixture() {
 
   filter("dateFrom", "2026-11-22", "change");
   filter("dateTo", "2026-11-22", "change");
-  check(tbody.rows.length === 2 && rowText(0)[0] === "4" && rowText(1)[0] === "5",
-    "Date filters did not keep the expected records");
+  check(tbody.rows.length === 3 && rowText(0)[0] === "4" && rowText(1)[0] === "5" && rowText(2)[0] === "6",
+    "Date filters did not keep the full UTC day or used the source offset's date");
+  check(tbody.rows[2].querySelector("time").dateTime === "2026-11-22T23:59:59.999Z", "The end-of-day event was displayed with the wrong instant");
   document.querySelector('th[data-col="action"] button').click();
   check(rowText(0)[1] === "DELETE" && rowText(1)[1] === "INSERT", "Action sorting changed");
 

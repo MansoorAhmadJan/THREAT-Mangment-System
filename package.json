@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "build:frontend": "esbuild frontend/js/soc-vendor.js --bundle --minify --outdir=frontend/vendor --loader:.woff2=file --loader:.woff=file",
+    "build:frontend": "node scripts/build-frontend.js",
     "postinstall": "npm run build:frontend"
   },
   "dependencies": {
@@ -13,6 +13,8 @@
     "esbuild": "0.28.2",
     "express-validator": "^7.3.2",
     "jsonwebtoken": "^9.0.3",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
     "lucide": "1.86.0"
   }
 }

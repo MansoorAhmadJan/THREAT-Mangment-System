@@ -17,7 +17,12 @@ import "@fontsource/ibm-plex-mono/latin-500.css";
 
 use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
+const localPreview = ["localhost", "127.0.0.1", "[::1]", ""].includes(window.location.hostname);
+const apiBase = CTMS_API_BASE_URL || new URL("/api/", localPreview ? "http://localhost:3000" : window.location.origin).href;
+
 window.socVendor = {
+  apiBase,
+  socketOrigin: CTMS_SOCKET_URL || new URL(apiBase).origin,
   renderIcons: () => createIcons({ icons: {
     LayoutDashboard, ShieldAlert, Radar, Shield, BadgeCheck, Server, Contact, Users, ScrollText,
     PanelLeftClose, PanelLeftOpen, Menu, X, Search, ChevronDown, ChevronRight, ShieldCheck

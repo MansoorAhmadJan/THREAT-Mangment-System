@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require("express");
 const cors    = require("cors");
 const http    = require("http");
+const frontendAccess = require("./config/frontendAccess")(process.env.CTMS_FRONTEND_ORIGINS);
 const { configureIncidentNotifications } = require("./incidentNotifications");
 const { createSessionStore } = require("./sessionStore");
 const { startSessionCleanup } = require("./sessionCleanup");
@@ -10,19 +11,13 @@ const db = require("./config/db").promise();
 const sessionStore = createSessionStore(db);
 const app     = express();
 const server  = http.createServer(app);
-const frontendOrigins = ['http://localhost:5500', 'http://127.0.0.1:5500'];
-
-app.use(cors({
-  origin: frontendOrigins,
-  methods: ['GET','POST','PUT','DELETE'],
-  allowedHeaders: ['Content-Type','Authorization']
-}));
+app.use(cors(frontendAccess.cors));
 app.use(express.json());
 
 /* ── SOCKET.IO ── */
 try {
   const { Server } = require("socket.io");
-  const io = new Server(server, { cors: { origin: frontendOrigins } });
+  const io = new Server(server, frontendAccess);
   configureIncidentNotifications(io, process.env.JWT_SECRET, sessionStore);
   io.on("connection", socket => {
     console.log("Client connected:", socket.id);
