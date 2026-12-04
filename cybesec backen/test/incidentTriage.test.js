@@ -79,11 +79,12 @@ function setup(t, generate = reply, enabled = true) {
   });
 }
 
-function request(id = "12", { loggedIn = true, body } = {}) {
+function request(id = "12", { loggedIn = true, body, signal } = {}) {
   return nativeFetch(`http://127.0.0.1:${server.address().port}/api/incidents/${id}/ai-analysis`, {
     method: "POST",
     headers: { Authorization: loggedIn ? `Bearer ${token}` : "", "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
 }
 
@@ -194,5 +195,34 @@ test("concurrent inference is bounded and a timeout releases the generation slot
   assert.equal(busy.status, 503);
   assert.match((await busy.json()).error, /busy/);
   assert.equal((await first).status, 504);
+  assert.equal((await request()).status, 200);
+});
+
+test("disconnecting cancels Ollama generation and releases its slot", { timeout: 5000 }, async t => {
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  const cancelled = once(events, "cancelled");
+  setup(t, () => {
+    if (calls.length > 1) return reply();
+    const { signal } = calls[0].options;
+    return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => {
+        reject(signal.reason);
+        events.emit("cancelled");
+      }, { once: true });
+      events.emit("started");
+    });
+  });
+
+  const client = new AbortController();
+  const pending = request("12", { signal: client.signal });
+  const rejected = assert.rejects(pending, { name: "AbortError" });
+  try {
+    await Promise.race([started, pending]);
+  } finally {
+    client.abort();
+  }
+  await rejected;
+  await cancelled;
   assert.equal((await request()).status, 200);
 });

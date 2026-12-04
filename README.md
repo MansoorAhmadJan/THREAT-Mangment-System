@@ -18,15 +18,17 @@ Use the **Systems** register to find an affected asset and the **Vulnerabilities
 
 1. Run Ollama on the same machine as the CTMS backend, listening on the IPv4 loopback address `127.0.0.1:11434`. Confirm `ollama list` shows your locally fine-tuned `sentinel-lite-v2:latest` model.
 2. Set `CTMS_AI_TRIAGE_ENABLED=true` in the backend environment and restart CTMS. The assistant is disabled by default.
-3. Sign in as an Admin, Analyst, or Viewer. Open an incident and select **AI Analysis** for a summary, suggested severity, missing information, and defensive recommendations.
+3. Sign in as an Admin, Analyst, or Viewer. Open an incident and select **AI Analysis** below **Recorded activity**. Review the incident summary, suggested severity, missing information, and defensive recommendations.
 
-The request reads the incident date and status, threat name, type and recorded severity, and system name. CTMS sends those fields to local Ollama and returns its suggestions to the browser as plain text for analyst review. Verify the suggestions against the incident evidence before acting. The rest of the investigation panel stays available when analysis is disabled, busy, or unavailable. [Ollama generation API](https://docs.ollama.com/api/generate)
+CTMS validates the current session and incident-reading role on each analysis request. The request reads the incident date and status, threat name, type and recorded severity, and system name. CTMS sends those fields to local Ollama over IPv4 loopback, validates the response fields and size, and displays the result as plain text. Analysis issues a single incident read. Incident records, audit history, and notifications are outside that operation. Verify the suggestions against the incident evidence before acting. [Ollama generation API](https://docs.ollama.com/api/generate)
 
-The automated backend and browser regressions cover the assistant with synthetic incident data and mocked model responses. To smoke-test your installed model, select **AI Analysis** on a test incident and confirm all four result fields appear. Stop Ollama and repeat the request to verify the unavailable message.
+The investigation remains usable when analysis is disabled, busy, unavailable, invalid, or times out after 45 seconds. Closing the investigation or selecting a different incident cancels the browser request and clears the displayed analysis.
+
+Browser tests against the installed `sentinel-lite-v2:latest` model passed for two synthetic incidents, a phishing report and repeated failed sign-ins, on an isolated database with migration 002 applied. To repeat the check, run **AI Analysis** on a synthetic incident, confirm all four fields appear, and refresh to verify the recorded status and severity are unchanged. The automated regressions use mocked model responses to cover authorization, read-only access, response validation, cancellation, and service failures.
 
 ## Release verification
 
-The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 124 tests passed on the V1.0 application revision, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
+The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 131 local regressions passed for the AI triage integration, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
 
 Live deployment verification is pending. The hosted deployment checks below cover the operator's public HTTPS origin, reverse proxy, deployed database, and Socket.IO connection.
 

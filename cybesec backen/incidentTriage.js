@@ -107,9 +107,14 @@ async function analyzeIncident(incident, clientSignal) {
   if (generationInProgress) throw new IncidentTriageError(503, "AI analysis is busy. Try again shortly.");
   generationInProgress = true;
   const deadline = AbortSignal.timeout(timeoutMs);
-  const signal = clientSignal ? AbortSignal.any([deadline, clientSignal]) : deadline;
+  const controller = new AbortController();
+  const abortGeneration = event => controller.abort(event.target.reason);
   try {
-    const response = await generate(incident, signal);
+    deadline.addEventListener("abort", abortGeneration, { once: true });
+    clientSignal?.addEventListener("abort", abortGeneration, { once: true });
+    if (clientSignal?.aborted) controller.abort(clientSignal.reason);
+
+    const response = await generate(incident, controller.signal);
     if (response.statusCode !== 200) {
       response.destroy();
       throw unavailable();
@@ -122,6 +127,8 @@ async function analyzeIncident(incident, clientSignal) {
     if (error instanceof SyntaxError) throw invalidResponse();
     throw unavailable();
   } finally {
+    deadline.removeEventListener("abort", abortGeneration);
+    clientSignal?.removeEventListener("abort", abortGeneration);
     generationInProgress = false;
   }
 }
