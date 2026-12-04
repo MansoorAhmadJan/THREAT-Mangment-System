@@ -90,6 +90,17 @@
         <section class="incident-detail-section">
           <h3>Recorded activity</h3><ol class="soc-timeline" id="investigation-activity"></ol>
         </section>
+        <section class="incident-detail-section incident-ai" id="incident-ai" aria-label="AI incident triage" hidden>
+          <button type="button" class="soc-button" id="incident-ai-button" aria-controls="incident-ai-results">AI Analysis</button>
+          <p id="incident-ai-status" role="status" aria-live="polite"></p>
+          <div id="incident-ai-results" hidden>
+            <p>AI-generated advisory. Verify against incident evidence before acting.</p>
+            <h3>Incident summary</h3><p id="incident-ai-summary"></p>
+            <h3>Suggested severity</h3><p id="incident-ai-severity"></p>
+            <h3>Missing information</h3><ul id="incident-ai-missing"></ul>
+            <h3>Defensive recommendations</h3><ul id="incident-ai-recommendations"></ul>
+          </div>
+        </section>
       </section>
     </section>
     </div>
@@ -153,6 +164,8 @@ document.getElementById("logIncident").hidden = !canWriteIncidents;
 document.getElementById("incidentActions").hidden = !canWriteIncidents;
 document.getElementById("investigation-actions").hidden = !canWriteIncidents;
 document.getElementById("investigation-delete").hidden = !canDeleteIncidents;
+document.getElementById("incident-ai").hidden = !canWriteIncidents && incidentRole !== "Viewer";
+let incidentAnalysisRequest;
 const incidentSeverityBadges = new Map([
   ["Critical", "badge badge-critical"],
   ["High", "badge badge-high"],
@@ -348,9 +361,68 @@ function setInvestigationButton(id, expanded) {
   return button;
 }
 
+function resetIncidentAnalysis() {
+  incidentAnalysisRequest?.abort();
+  incidentAnalysisRequest = undefined;
+  document.getElementById("incident-ai-button").disabled = false;
+  document.getElementById("incident-ai-status").textContent = "";
+  document.getElementById("incident-ai-results").hidden = true;
+  document.getElementById("incident-ai-summary").textContent = "";
+  document.getElementById("incident-ai-severity").textContent = "";
+  document.getElementById("incident-ai-missing").replaceChildren();
+  document.getElementById("incident-ai-recommendations").replaceChildren();
+}
+
+function renderIncidentAnalysisList(id, entries) {
+  document.getElementById(id).replaceChildren(...entries.map(text => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+}
+
+async function requestIncidentAnalysis() {
+  if (!Number.isSafeInteger(inspectedIncident) || incidentAnalysisRequest) return;
+  const controller = new AbortController();
+  incidentAnalysisRequest = controller;
+  const button = document.getElementById("incident-ai-button");
+  const status = document.getElementById("incident-ai-status");
+  const results = document.getElementById("incident-ai-results");
+  button.disabled = true;
+  results.hidden = true;
+  status.textContent = "Analyzing incident…";
+  try {
+    const response = await authFetch(API + `incidents/${inspectedIncident}/ai-analysis`, {
+      method: "POST", signal: controller.signal,
+    });
+    const analysis = await response.json();
+    if (incidentAnalysisRequest !== controller) return;
+    if (!response.ok) {
+      status.textContent = typeof analysis?.error === "string" ? analysis.error : "AI analysis is unavailable. Try again.";
+      return;
+    }
+    document.getElementById("incident-ai-summary").textContent = analysis.summary;
+    document.getElementById("incident-ai-severity").textContent = analysis.suggestedSeverity;
+    renderIncidentAnalysisList("incident-ai-missing", analysis.missingInformation.length ?
+      analysis.missingInformation : ["None identified"]);
+    renderIncidentAnalysisList("incident-ai-recommendations", analysis.defensiveRecommendations.length ?
+      analysis.defensiveRecommendations : ["None suggested"]);
+    results.hidden = false;
+    status.textContent = "AI analysis ready.";
+  } catch {
+    if (incidentAnalysisRequest === controller) status.textContent = "Unable to load AI analysis. Try again.";
+  } finally {
+    if (incidentAnalysisRequest === controller) {
+      incidentAnalysisRequest = undefined;
+      button.disabled = false;
+    }
+  }
+}
+
 function closeInvestigation(restoreFocus = true) {
   const button = setInvestigationButton(inspectedIncident, false);
   inspectedIncident = undefined;
+  resetIncidentAnalysis();
   document.getElementById("incident-investigation").hidden = true;
   document.getElementById("incident-placeholder").hidden = false;
   document.body.classList.remove("incident-detail-open");
@@ -363,6 +435,7 @@ document.getElementById("tbody").addEventListener("click", event => {
   const id = Number(button.dataset.incidentId);
   const incident = window._table.allData.find(row => row.incident_id === id);
   if (!incident) return;
+  if (inspectedIncident !== id) resetIncidentAnalysis();
   setInvestigationButton(inspectedIncident, false);
   inspectedIncident = id;
   document.body.classList.add("incident-detail-open");
@@ -371,6 +444,7 @@ document.getElementById("tbody").addEventListener("click", event => {
   document.getElementById("investigation-title").focus();
 });
 document.getElementById("close-investigation").addEventListener("click", () => closeInvestigation());
+document.getElementById("incident-ai-button").addEventListener("click", requestIncidentAnalysis);
 document.getElementById("investigation-edit").addEventListener("click", () => editModal(inspectedIncident));
 document.getElementById("investigation-resolve").addEventListener("click", () => resolve(inspectedIncident));
 document.getElementById("investigation-delete").addEventListener("click", () => del(inspectedIncident));

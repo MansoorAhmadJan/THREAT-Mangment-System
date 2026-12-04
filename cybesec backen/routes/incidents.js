@@ -4,6 +4,7 @@ const db      = require("../config/db");
 const { body, param, validationResult } = require("express-validator");
 const requireRole = require("../middleware/requireRole");
 const { notifyIncidentReaders } = require("../incidentNotifications");
+const { analyzeIncident, IncidentTriageError } = require("../incidentTriage");
 
 router.get("/", (req, res) => {
   const sql = `
@@ -19,6 +20,38 @@ router.get("/", (req, res) => {
     res.json(rows);
   });
 });
+
+router.post("/:id/ai-analysis",
+  requireRole("Admin", "Analyst", "Viewer"),
+  param("id").isInt({ min: 1, max: 2147483647 }).withMessage("Invalid incident id"),
+  async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: "Invalid incident id" });
+    if (process.env.CTMS_AI_TRIAGE_ENABLED !== "true") {
+      return res.status(503).json({ error: "AI analysis is disabled on this CTMS server." });
+    }
+
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    try {
+      const [rows] = await db.promise().query(`
+        SELECT i.incident_date, i.status, t.threat_name, t.threat_type, t.severity_level, s.system_name
+        FROM Incidents i
+        LEFT JOIN Threats t ON i.threat_id = t.threat_id
+        LEFT JOIN Systems s ON i.system_id = s.system_id
+        WHERE i.incident_id = ?`, [Number(req.params.id)]);
+      if (controller.signal.aborted) return;
+      if (!rows.length) return res.status(404).json({ error: "Incident not found." });
+
+      const analysis = await analyzeIncident(rows[0], controller.signal);
+      if (!controller.signal.aborted) res.json(analysis);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof IncidentTriageError) return res.status(error.status).json({ error: error.message });
+      res.status(500).json({ error: "Unable to load this incident for AI analysis." });
+    }
+  }
+);
 
 router.post("/",
   requireRole("Admin", "Analyst"),

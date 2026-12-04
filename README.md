@@ -14,6 +14,16 @@ In **Incidents**, filter the queue by severity, status, or date. Select a case t
 
 Use the **Systems** register to find an affected asset and the **Vulnerabilities** register to review recorded weaknesses. In **Patches**, record which patch was applied to a system, when it was applied, and which analyst applied it.
 
+### Optional AI Incident Triage Assistant
+
+1. Run Ollama on the same machine as the CTMS backend, listening on the IPv4 loopback address `127.0.0.1:11434`. Confirm `ollama list` shows your locally fine-tuned `sentinel-lite-v2:latest` model.
+2. Set `CTMS_AI_TRIAGE_ENABLED=true` in the backend environment and restart CTMS. The assistant is disabled by default.
+3. Sign in as an Admin, Analyst, or Viewer. Open an incident and select **AI Analysis** for a summary, suggested severity, missing information, and defensive recommendations.
+
+The request reads the incident date and status, threat name, type and recorded severity, and system name. CTMS sends those fields to local Ollama and returns its suggestions to the browser as plain text for analyst review. Verify the suggestions against the incident evidence before acting. The rest of the investigation panel stays available when analysis is disabled, busy, or unavailable. [Ollama generation API](https://docs.ollama.com/api/generate)
+
+The automated backend and browser regressions cover the assistant with synthetic incident data and mocked model responses. To smoke-test your installed model, select **AI Analysis** on a test incident and confirm all four result fields appear. Stop Ollama and repeat the request to verify the unavailable message.
+
 ## Release verification
 
 The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 124 tests passed on the V1.0 application revision, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
