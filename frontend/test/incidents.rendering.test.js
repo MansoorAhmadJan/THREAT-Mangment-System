@@ -61,12 +61,16 @@ function setupIncidentsFixture() {
     analysts: [{ analyst_id: 31, name: "Default analyst" }, { analyst_id: 32, name: optionLabel }],
   };
   let loaded;
-  const fixture = { label, optionLabel, unexpected, severities, incidents, requests: [], ready: new Promise(resolve => { loaded = resolve; }) };
+  const fixture = { label, optionLabel, unexpected, severities, incidents, requests: [], analysisRequests: [],
+    ready: new Promise(resolve => { loaded = resolve; }) };
   window.incidentsFixture = fixture;
   Object.defineProperty(window, "localStorage", { value: { getItem: () => '{"username":"Fixture user","role":"Admin","token":"fixture"}' } });
   window.API = "http://localhost:3000/api/";
   window.authFetch = async (url, options) => {
     const path = url.split("/api/")[1];
+    if (path.endsWith("/ai-analysis")) {
+      return new Promise(resolve => { fixture.analysisRequests.push({ path, options, resolve }); });
+    }
     if (options?.method) {
       fixture.requests.push({ path, method: options.method, body: options.body && JSON.parse(options.body) });
       return { json: async () => ({}) };
@@ -124,6 +128,44 @@ async function checkIncidentsFixture() {
     "Investigation did not expose incident fields as text");
   check(investigation.closest(".incident-detail") && !document.querySelector(".incident-queue").contains(investigation),
     "Investigation did not open in the separate detail pane");
+
+  const aiButton = document.getElementById("incident-ai-button");
+  const aiResults = document.getElementById("incident-ai-results");
+  const aiStatus = document.getElementById("incident-ai-status");
+  const analysis = {
+    summary: label, suggestedSeverity: "Medium", missingInformation: [label], defensiveRecommendations: [label],
+  };
+  check(!aiButton.closest("section").hidden && aiResults.hidden && !fixture.analysisRequests.length,
+    "AI Analysis was unavailable or ran before being requested");
+  aiButton.click();
+  aiButton.click();
+  const [success] = fixture.analysisRequests;
+  check(aiButton.disabled && fixture.analysisRequests.length === 1 && success.path === "incidents/1/ai-analysis" &&
+    success.options.method === "POST" && !success.options.body, "AI Analysis did not send one request for the selected incident");
+  success.resolve({ ok: true, json: async () => analysis });
+  await settle();
+  check(!aiResults.hidden && !aiButton.disabled && !aiResults.querySelector(unwantedMarkup) &&
+    document.getElementById("incident-ai-summary").textContent === label &&
+    document.getElementById("incident-ai-severity").textContent === "Medium" &&
+    document.getElementById("incident-ai-missing").textContent === label &&
+    document.getElementById("incident-ai-recommendations").textContent === label &&
+    document.getElementById("investigation-badges").textContent.includes("High") && !requests.length,
+    "AI output was rendered as markup, omitted a field, or changed incident severity");
+  aiButton.click();
+  const unavailable = fixture.analysisRequests[1];
+  unavailable.resolve({ ok: false, json: async () => ({ error: "AI analysis is unavailable." }) });
+  await settle();
+  check(aiResults.hidden && !aiButton.disabled && aiStatus.textContent === "AI analysis is unavailable.",
+    "Unavailable AI left the panel stuck or hid the error");
+  aiButton.click();
+  const stale = fixture.analysisRequests[2];
+  tbody.rows[1].querySelector("[data-incident-id]").click();
+  stale.resolve({ ok: true, json: async () => analysis });
+  await settle();
+  check(stale.options.signal.aborted && aiResults.hidden && !aiButton.disabled && !aiStatus.textContent &&
+    document.getElementById("incident-ai-summary").textContent === "", "Old analysis leaked into another investigation");
+  inspect.click();
+
   document.getElementById("investigation-edit").click();
   await settle();
   check(modal.classList.contains("active") && document.getElementById("editId").value === "1", "Detail pane edit targeted the wrong incident");

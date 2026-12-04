@@ -492,6 +492,9 @@
 .incident-placeholder { padding: 25px; }
 .incident-placeholder p { color: var(--subtext); }
 .incident-detail .soc-investigation { margin: 0; padding: 0 22px 12px; background: transparent; border: 0; border-radius: 0; }
+.incident-ai p, .incident-ai li { overflow-wrap: anywhere; }
+.incident-ai p:not(:empty) { margin-block: 8px; }
+.incident-ai ul { margin: 6px 0 10px; padding-inline-start: 20px; }
 .incident-detail-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; padding: 20px 0; }
 .incident-detail-top h2 { font-size: clamp(24px, 3vw, 36px); line-height: 1.16; overflow-wrap: anywhere; }
 .incident-reference { color: var(--subtext); font: 11px var(--mono); margin-bottom: 7px; }
