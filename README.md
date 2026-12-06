@@ -26,6 +26,10 @@ The investigation remains usable when analysis is disabled, busy, unavailable, i
 
 Browser tests against the installed `sentinel-lite-v2:latest` model passed for two synthetic incidents, a phishing report and repeated failed sign-ins, on an isolated database with migration 002 applied. To repeat the check, run **AI Analysis** on a synthetic incident, confirm all four fields appear, and refresh to verify the recorded status and severity are unchanged. The automated regressions use mocked model responses to cover authorization, read-only access, response validation, cancellation, and service failures.
 
+## Demo preparation
+
+Use the [demo readiness checklist](docs/demo-readiness.md) before recording a walkthrough or presenting CTMS with synthetic data.
+
 ## Release verification
 
 The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 131 local regressions passed for the AI triage integration, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
