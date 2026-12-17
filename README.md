@@ -28,9 +28,26 @@ Browser tests against the installed `sentinel-lite-v2:latest` model passed for t
 
 ## Release verification
 
-The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 131 local regressions passed for the AI triage integration, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
+The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. The [clean-checkout run on `main`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/actions/runs/47285699909/job/144881744821) at [`347fa45`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/commit/347fa455b8a321d553b2b66cb6a951ff66811d3d) reported:
 
-Live deployment verification is pending. The hosted deployment checks below cover the operator's public HTTPS origin, reverse proxy, deployed database, and Socket.IO connection.
+```text
+# tests 131
+# suites 0
+# pass 131
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+The [middleware unit test](cybesec%20backen/test/auth.session.test.js) checks that the role comes from the current session and that the same token receives HTTP 401 once the session lookup stops returning an active session. The [MySQL integration tests](cybesec%20backen/test/users.password.mysql.test.js) separately confirm that previously issued tokens receive HTTP 401 after password reset or account disablement, that the target sessions are removed, and that the administrator's session remains valid.
+
+### Known limitations
+
+- Body and route-parameter checks run before database writes. Validation is defined per endpoint, so check the relevant route for its accepted fields and constraints.
+- The clean-checkout run used disposable MySQL and Chromium. The hosted deployment still needs verification against its public HTTPS origin, reverse proxy, deployed database, and Socket.IO connection.
+
+See the [test environment guide](cybesec%20backen/test/README.mysql.md) to reproduce the regression run.
 
 ## Frontend development
 
