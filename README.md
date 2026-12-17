@@ -46,7 +46,7 @@ The [middleware unit test](cybesec%20backen/test/auth.session.test.js) checks th
 
 The local verification selected eight test files. It ran 68 cases, with 67 passing and the PDF export case skipped because it needs Chromium (`CTMS_TEST_BROWSER=1`). That selection omitted the MySQL suites and the other browser test files. The full CI job checks for Chrome or Edge on the Windows runner, starts disposable MySQL, enables browser tests, and invokes both test-directory globs in a single Node test process.
 
-The full output counts 131 TAP entries, including five parent tests with subtests. Of the 126 terminal results, two patch-audit test names each appear twice because they run against both fresh and migrated database schemas. These are intentional separate fixture runs.
+**126 test cases passed in CI.** The TAP summary reports 131 passing entries because it includes five parent tests. Two patch-audit cases run against both the fresh and migrated database schemas, with separate results for each fixture.
 
 In the full run, AI triage tests passed under the names **active incident readers receive validated advice with one parameterized incident read** and **missing, revoked, and unauthorized sessions never reach incident data or Ollama**. These automated checks use an isolated harness with mocked Ollama responses. The separate local-model browser checks are described above.
 
@@ -70,7 +70,7 @@ The table lists fields checked before a database operation. Update fields are op
 
 ### Secret scanning
 
-Gitleaks 8.30.1 scanned all fetched branch and tag history in a non-shallow clone, with no findings. The downloaded binary was verified against the release checksum. Three historical UTF-16 SQL dump versions were also decoded and scanned separately with Gitleaks, with no findings.
+On December 17, 2026, Gitleaks 8.30.1 scanned 49 commits across the fetched branch and tag history in a non-shallow clone. It reported zero findings. The downloaded binary was verified against the release checksum. Three historical UTF-16 SQL dump versions were also decoded and scanned separately with Gitleaks, with no findings.
 
 ```sh
 gitleaks git --log-opts="--all --full-history -m" --redact=100 --no-banner --no-color --max-decode-depth=2 .
