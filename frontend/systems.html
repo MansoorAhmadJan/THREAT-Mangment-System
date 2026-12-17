@@ -146,6 +146,7 @@ function editModal(id){ openModal(window._table.allData.find(x=>x.system_id===id
 async function save() {
   const editId = document.getElementById("editId").value;
   const body={system_name:document.getElementById("f1").value,os_type:document.getElementById("f2").value,ip_address:document.getElementById("f3").value};
+  if (editId && !body.os_type.trim()) delete body.os_type;
   await socRegister.mutate(editId ? "systems/" + editId : "systems", {
     method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
   }, editId ? "System updated" : "System added", () => { closeModal(); load(); });

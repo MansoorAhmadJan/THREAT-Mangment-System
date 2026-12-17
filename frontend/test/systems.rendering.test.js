@@ -126,6 +126,9 @@ async function checkSystemsFixture() {
     field("f1").value === systems[0].system_name && field("f2").value === "Linux" &&
     field("f3").value === "192.0.2.1", "Edit did not open with the original fields");
   await save();
+  tbody.rows[0].querySelector("button").click();
+  field("f2").value = "";
+  await save();
   openModal();
   check(modal.classList.contains("active") && field("editId").value === "" && field("f1").value === "" &&
     field("f3").value === "", "Create did not open with cleared fields");
@@ -139,6 +142,7 @@ async function checkSystemsFixture() {
 
   const expectedRequests = [
     { url: "fixture/systems/1", method: "PUT", body: { system_name: systems[0].system_name, os_type: "Linux", ip_address: "192.0.2.1" } },
+    { url: "fixture/systems/1", method: "PUT", body: { system_name: systems[0].system_name, ip_address: "192.0.2.1" } },
     { url: "fixture/systems", method: "POST", body: { system_name: "New fixture", os_type: "macOS", ip_address: "192.0.2.2" } },
     { url: "fixture/systems/1", method: "DELETE" },
   ];

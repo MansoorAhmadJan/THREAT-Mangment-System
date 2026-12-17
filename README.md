@@ -28,12 +28,12 @@ Browser tests against the installed `sentinel-lite-v2:latest` model passed for t
 
 ## Release verification
 
-The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. The [clean-checkout run on `main`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/actions/runs/47285699909/job/144881744821) at [`347fa45`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/commit/347fa455b8a321d553b2b66cb6a951ff66811d3d) reported:
+The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. The [clean-checkout validation run](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/actions/runs/50001022793/job/154127093329) at [`5f85f54`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/commit/5f85f54f03bddc658cfbb97029f4b2560736ef7a) reported:
 
 ```text
-# tests 131
+# tests 135
 # suites 0
-# pass 131
+# pass 135
 # fail 0
 # cancelled 0
 # skipped 0
@@ -44,9 +44,9 @@ The [middleware unit test](cybesec%20backen/test/auth.session.test.js) checks th
 
 ### Test scope and AI triage
 
-The local verification selected eight test files. It ran 68 cases, with 67 passing and the PDF export case skipped because it needs Chromium (`CTMS_TEST_BROWSER=1`). That selection omitted the MySQL suites and the other browser test files. The full CI job checks for Chrome or Edge on the Windows runner, starts disposable MySQL, enables browser tests, and invokes both test-directory globs in a single Node test process.
+A local check of 11 selected files reported 73 passes and 3 browser-dependent skips because Chromium was not enabled (`CTMS_TEST_BROWSER=1`). That selection omitted the MySQL suites and the other browser test files. The full CI job checks for Chrome or Edge on the Windows runner, starts disposable MySQL, enables browser tests, and invokes both test-directory globs in a single Node test process.
 
-**126 test cases passed in CI.** The TAP summary reports 131 passing entries because it includes five parent tests. Two patch-audit cases run against both the fresh and migrated database schemas, with separate results for each fixture.
+**130 test cases passed in CI.** The TAP summary reports 135 passing entries because it includes five parent tests. Two patch-audit cases run against both the fresh and migrated database schemas, with separate results for each fixture.
 
 In the full run, AI triage tests passed under the names **active incident readers receive validated advice with one parameterized incident read** and **missing, revoked, and unauthorized sessions never reach incident data or Ollama**. These automated checks use an isolated harness with mocked Ollama responses. The separate local-model browser checks are described above.
 
@@ -54,17 +54,19 @@ In the full run, AI triage tests passed under the names **active incident reader
 
 This source review covers all ten `/api` router mounts. Seven authenticated routers expose 23 record-mutating routes. Incidents also exposes one read-only AI POST. Dashboard and audit logs expose reads only. The auth router has two session endpoints. Login is public and logout validates the bearer token in its handler. The review excludes individual read-route query validation, non-HTTP transports, and production configuration.
 
+The [update validation regressions](cybesec%20backen/test/updateValidation.test.js) cover valid input, length and ID boundaries, and HTTP 400 responses before any database query for invalid input. The threat and system edit forms omit blank optional fields.
+
 The table lists fields checked before a database operation. Update fields are optional unless otherwise indicated. Record deletes validate the path ID only.
 
 | Endpoint group | POST or create | PUT or update | Validation limitations |
 | --- | --- | --- | --- |
-| `/threats` | Nonempty name and type, allowed severity, description trimmed | Integer ID, nonempty name and type when supplied, allowed severity | Update description has no explicit validator. Create description is trim-only. |
-| `/incidents` | Integer threat, system and analyst IDs, allowed status when supplied | Integer ID and related fields, allowed status when supplied | Standard ID checks do not set a positive range. |
+| `/threats` | Nonempty name and type, allowed severity, description trimmed | Integer ID, nonempty name and type, allowed severity, and a description of 1–2,000 characters after trimming when supplied | Create description is trim-only. |
+| `/incidents` | Integer threat, system and analyst IDs, allowed status when supplied | Incident path ID from 1 to 2,147,483,647 for updates and deletes. Integer related fields and allowed status on updates | Related body IDs retain their existing integer checks. |
 | `/incidents/:id/ai-analysis` | Positive bounded incident ID. No request body is used. | — | The test harness verifies the read-only request behavior. |
 | `/vulnerabilities` | Integer system ID, nonempty description, allowed risk level | Integer ID and system ID, nonempty description, allowed risk level | Description has no explicit maximum length. |
 | `/patches` | Integer system and analyst IDs, nonempty patch name, ISO 8601 applied date | Integer path and related IDs, nonempty patch name, ISO 8601 applied date | Patch name has no explicit maximum length. |
 | `/analysts` | Nonempty name, specialization trimmed | Integer ID, nonempty name when supplied, specialization trimmed | Specialization has no explicit type or length check. |
-| `/systems` | Nonempty name, OS type trimmed, IP format checked when nonempty | Integer ID, nonempty name when supplied, IP format checked when nonempty | Update OS type has no explicit validator. Create OS type is trim-only. |
+| `/systems` | Nonempty name, OS type trimmed, IP format checked when nonempty | Integer ID, nonempty name, OS type of 1–50 characters after trimming when supplied, and IP format checked when nonempty | Create OS type is trim-only. |
 | `/users` | Nonempty username, optional email format and supported role, password minimum of six characters | Positive bounded ID, nonempty username, optional email format and supported role. Password changes check minimum length and require a nonempty current-password string for self-service. Disable and delete validate ID. | Account routes do not use a strict request-body schema. |
 | `/auth` | Login checks nonempty username and password strings. Logout validates the bearer token and uses no body. | — | Login has no endpoint-specific credential length check. |
 
@@ -84,7 +86,7 @@ Exit code: 0
 
 ### Known limitations
 
-- Input validation gaps include threat description and system OS type on update, and trim-only handling of analyst specialization. Other field-level constraints are listed above.
+- Threat description and system OS type are trim-only on create. Analyst specialization remains trim-only. Other field-level constraints are listed above.
 - The origin allowlist passed local configuration checks and CI HTTP and Socket.IO tests. The hosted configuration and deployment behavior have not been verified.
 
 See the [test environment guide](cybesec%20backen/test/README.mysql.md) to reproduce the regression run.
