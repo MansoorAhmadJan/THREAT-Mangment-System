@@ -127,7 +127,7 @@ router.post("/",
 
 router.put("/:id",
   requireRole("Admin", "Analyst"),
-  param("id").isInt().withMessage("Invalid incident id"),
+  param("id").isInt({ min: 1, max: 2147483647 }).withMessage("Invalid incident id"),
   body("status").optional().isIn(["Open", "In Progress", "Resolved"]).withMessage("Invalid status"),
   body("threat_id").optional().isInt().withMessage("threat_id must be a number"),
   body("system_id").optional().isInt().withMessage("system_id must be a number"),
@@ -170,7 +170,7 @@ router.put("/:id",
 
 router.delete("/:id",
   requireRole("Admin"),
-  param("id").isInt().withMessage("Invalid incident id"),
+  param("id").isInt({ min: 1, max: 2147483647 }).withMessage("Invalid incident id"),
   (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });

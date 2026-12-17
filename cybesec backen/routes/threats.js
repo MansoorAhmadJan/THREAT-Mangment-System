@@ -43,6 +43,8 @@ router.put("/:id",
   body("threat_name").optional().trim().notEmpty().withMessage("threat_name cannot be empty"),
   body("threat_type").optional().trim().notEmpty().withMessage("threat_type cannot be empty"),
   body("severity_level").optional().isIn(["Low", "Medium", "High", "Critical"]).withMessage("Invalid severity_level"),
+  body("description").optional().isString().bail().trim()
+    .isLength({ min: 1, max: 2000 }).withMessage("description must contain 1 to 2000 characters"),
   (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });

@@ -155,6 +155,7 @@ function editModal(id){
 async function save() {
   const editId = document.getElementById("editId").value;
   const body={threat_name:document.getElementById("f1").value,threat_type:document.getElementById("f2").value,severity_level:document.getElementById("f3").value,description:document.getElementById("f4").value};
+  if (editId && !body.description.trim()) delete body.description;
   await socRegister.mutate(editId ? "threats/" + editId : "threats", {
     method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
   }, editId ? "Threat updated" : "Threat added", () => { closeModal(); load(); });

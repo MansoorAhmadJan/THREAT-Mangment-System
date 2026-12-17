@@ -57,6 +57,8 @@ router.put("/:id",
   requireRole("Admin", "Analyst"),
   param("id").isInt().withMessage("Invalid system id"),
   body("system_name").optional().trim().notEmpty().withMessage("system_name cannot be empty"),
+  body("os_type").optional().isString().bail().trim()
+    .isLength({ min: 1, max: 50 }).withMessage("os_type must contain 1 to 50 characters"),
   body("ip_address").optional({ checkFalsy: true }).isIP().withMessage("ip_address must be a valid IP"),
   (req, res) => {
     const errors = validationResult(req);
