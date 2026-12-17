@@ -28,9 +28,66 @@ Browser tests against the installed `sentinel-lite-v2:latest` model passed for t
 
 ## Release verification
 
-The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. All 131 local regressions passed for the AI triage integration, including session revocation, role enforcement, UTC date boundaries, CSV handling, and filtered PDF downloads. See the [test environment guide](cybesec%20backen/test/README.mysql.md).
+The [CI workflow](.github/workflows/regression.yml) installs both lockfiles, builds the browser assets, and runs the regression suite with disposable MySQL and Chromium. The [clean-checkout run on `main`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/actions/runs/47285699909/job/144881744821) at [`347fa45`](https://github.com/MansoorAhmadJan/THREAT-Mangment-System/commit/347fa455b8a321d553b2b66cb6a951ff66811d3d) reported:
 
-Live deployment verification is pending. The hosted deployment checks below cover the operator's public HTTPS origin, reverse proxy, deployed database, and Socket.IO connection.
+```text
+# tests 131
+# suites 0
+# pass 131
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+The [middleware unit test](cybesec%20backen/test/auth.session.test.js) checks that the role comes from the current session and that the same token receives HTTP 401 once the session lookup stops returning an active session. The [MySQL integration tests](cybesec%20backen/test/users.password.mysql.test.js) separately confirm that previously issued tokens receive HTTP 401 after password reset or account disablement, that the target sessions are removed, and that the administrator's session remains valid.
+
+### Test scope and AI triage
+
+The local verification selected eight test files. It ran 68 cases, with 67 passing and the PDF export case skipped because it needs Chromium (`CTMS_TEST_BROWSER=1`). That selection omitted the MySQL suites and the other browser test files. The full CI job checks for Chrome or Edge on the Windows runner, starts disposable MySQL, enables browser tests, and invokes both test-directory globs in a single Node test process.
+
+**126 test cases passed in CI.** The TAP summary reports 131 passing entries because it includes five parent tests. Two patch-audit cases run against both the fresh and migrated database schemas, with separate results for each fixture.
+
+In the full run, AI triage tests passed under the names **active incident readers receive validated advice with one parameterized incident read** and **missing, revoked, and unauthorized sessions never reach incident data or Ollama**. These automated checks use an isolated harness with mocked Ollama responses. The separate local-model browser checks are described above.
+
+### Route and validation coverage
+
+This source review covers all ten `/api` router mounts. Seven authenticated routers expose 23 record-mutating routes. Incidents also exposes one read-only AI POST. Dashboard and audit logs expose reads only. The auth router has two session endpoints. Login is public and logout validates the bearer token in its handler. The review excludes individual read-route query validation, non-HTTP transports, and production configuration.
+
+The table lists fields checked before a database operation. Update fields are optional unless otherwise indicated. Record deletes validate the path ID only.
+
+| Endpoint group | POST or create | PUT or update | Validation limitations |
+| --- | --- | --- | --- |
+| `/threats` | Nonempty name and type, allowed severity, description trimmed | Integer ID, nonempty name and type when supplied, allowed severity | Update description has no explicit validator. Create description is trim-only. |
+| `/incidents` | Integer threat, system and analyst IDs, allowed status when supplied | Integer ID and related fields, allowed status when supplied | Standard ID checks do not set a positive range. |
+| `/incidents/:id/ai-analysis` | Positive bounded incident ID. No request body is used. | — | The test harness verifies the read-only request behavior. |
+| `/vulnerabilities` | Integer system ID, nonempty description, allowed risk level | Integer ID and system ID, nonempty description, allowed risk level | Description has no explicit maximum length. |
+| `/patches` | Integer system and analyst IDs, nonempty patch name, ISO 8601 applied date | Integer path and related IDs, nonempty patch name, ISO 8601 applied date | Patch name has no explicit maximum length. |
+| `/analysts` | Nonempty name, specialization trimmed | Integer ID, nonempty name when supplied, specialization trimmed | Specialization has no explicit type or length check. |
+| `/systems` | Nonempty name, OS type trimmed, IP format checked when nonempty | Integer ID, nonempty name when supplied, IP format checked when nonempty | Update OS type has no explicit validator. Create OS type is trim-only. |
+| `/users` | Nonempty username, optional email format and supported role, password minimum of six characters | Positive bounded ID, nonempty username, optional email format and supported role. Password changes check minimum length and require a nonempty current-password string for self-service. Disable and delete validate ID. | Account routes do not use a strict request-body schema. |
+| `/auth` | Login checks nonempty username and password strings. Logout validates the bearer token and uses no body. | — | Login has no endpoint-specific credential length check. |
+
+### Secret scanning
+
+On December 17, 2026, Gitleaks 8.30.1 scanned 49 commits across the fetched branch and tag history in a non-shallow clone. It reported zero findings. The downloaded binary was verified against the release checksum. Three historical UTF-16 SQL dump versions were also decoded and scanned separately with Gitleaks, with no findings.
+
+```sh
+gitleaks git --log-opts="--all --full-history -m" --redact=100 --no-banner --no-color --max-decode-depth=2 .
+```
+
+```text
+49 commits scanned.
+no leaks found
+Exit code: 0
+```
+
+### Known limitations
+
+- Input validation gaps include threat description and system OS type on update, and trim-only handling of analyst specialization. Other field-level constraints are listed above.
+- The origin allowlist passed local configuration checks and CI HTTP and Socket.IO tests. The hosted configuration and deployment behavior have not been verified.
+
+See the [test environment guide](cybesec%20backen/test/README.mysql.md) to reproduce the regression run.
 
 ## Frontend development
 
